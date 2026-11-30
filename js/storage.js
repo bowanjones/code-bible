@@ -5,6 +5,15 @@
 
 const STORE_KEY = 'bible-companion-v1';
 
+// The parts Settings > Start over can clear on their own, and the saved fields each one covers.
+// (cloud.js uses this too: after a part is cleared, that copy wins when two devices merge.)
+const RESET_PARTS = {
+  reading: { label: 'Chapters I\u2019ve read', fields: ['progress', 'readOn', 'booksFinished'], empty: () => ({ progress: {}, readOn: {}, booksFinished: {} }) },
+  story: { label: 'Story progress', fields: ['storyProgress'], empty: () => ({ storyProgress: { completedBeats: {} } }) },
+  notes: { label: 'Notes and devotionals', fields: ['notes', 'verseNotes', 'devotionals'], empty: () => ({ notes: {}, verseNotes: {}, devotionals: {} }) },
+  games: { label: 'Game high scores', fields: ['highScores'], empty: () => ({ highScores: {} }) }
+};
+
 const Storage = {
   state: {
     progress: {}, notes: {}, verseNotes: {}, devotionals: {}, gameData: {}, highScores: {}, friends: [], lastReadDate: null, streak: 0,
@@ -47,6 +56,32 @@ const Storage = {
   save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(this.state)); }
     catch (e) { /* storage full or unavailable */ }
+  },
+
+  // Settings > Start over: clear some parts (keys of RESET_PARTS), keeping everything else.
+  resetParts(parts, now) {
+    const when = now || Date.now();
+    this.state.resets = Object.assign({}, this.state.resets);
+    parts.filter(p => RESET_PARTS[p]).forEach(p => {
+      Object.assign(this.state, RESET_PARTS[p].empty());
+      this.state.resets[p] = when;
+    });
+    this.save();
+  },
+
+  // Read the whole Bible? Start again: the finished read-through is kept (and counts toward
+  // rewards, see Habits.readThroughCount), and the chapter ticks are cleared for the next one.
+  // Badges, titles, notes, streaks and Story progress all stay.
+  readAgain(now) {
+    if (typeof Habits === 'undefined') return false;
+    const total = typeof TOTAL_CHAPTERS !== 'undefined' ? TOTAL_CHAPTERS : 1189;
+    const done = Object.values(this.state.progress || {}).filter(Boolean).length;
+    if (done < total) return false;
+    const dates = Object.values(this.state.readOn || {}).filter(Boolean).sort();
+    const today = Habits.dayKey(now ? new Date(now) : new Date());
+    this.state.readThroughs = (this.state.readThroughs || []).concat([{ started: dates[0] || null, finished: dates[dates.length - 1] || today }]);
+    this.resetParts(['reading'], now);
+    return true;
   },
 
   key(book, chapter) {
@@ -291,3 +326,4 @@ const Storage = {
     return parsed;
   }
 };
+if (typeof module !== 'undefined' && module.exports) module.exports = { Storage, STORE_KEY, RESET_PARTS };

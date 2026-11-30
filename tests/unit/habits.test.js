@@ -2,8 +2,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Habits, HABIT_REWARDS } = require('../../js/habits.js');
+const { loadApp } = require('./helpers/load');
+const { BOOKS } = loadApp(['js/data.js'], ['BOOKS']);
 
-const state = () => ({ checkins: {}, activity: {}, goal: null, profile: {} });
+const state = () => ({ checkins: {}, activity: {}, goal: null, profile: {}, progress: {} });
 const NOW = new Date(2026, 10, 25, 12);                      // Wednesday 25 Nov 2026
 const key = n => Habits.addDays(Habits.dayKey(NOW), n);       // key(-1) = yesterday
 const days = (st, list) => list.forEach(n => { st.checkins[key(n)] = true; });
@@ -38,13 +40,30 @@ test('checking in once a day unlocks rewards by total days, and they never lock 
   assert.ok(!ids.includes('gold'), 'gold is a year');
 });
 
-test('streak rewards need days in a row', () => {
-  const st = state();
-  days(st, [0, -1, -2, -3, -4, -5, -6]);
-  assert.ok(Habits.isUnlocked(HABIT_REWARDS.find(r => r.id === 'flame'), st));
+test('every reward unlocks by total days, never by a streak, and each list is in order', () => {
+  assert.ok(HABIT_REWARDS.every(r => !('streak' in r)), 'no streak rewards');
+  ['badge', 'title', 'color', 'style'].forEach(kind => {
+    const days = HABIT_REWARDS.filter(r => r.kind === kind && !r.readThroughs).map(r => r.days);
+    assert.deepEqual(days, [...days].sort((a, b) => a - b), `${kind}s go from fewest days to most`);
+  });
   const gappy = state();
-  days(gappy, [0, -1, -2, -4, -5, -6, -7]);
-  assert.ok(!Habits.isUnlocked(HABIT_REWARDS.find(r => r.id === 'flame'), gappy));
+  days(gappy, [0, -2, -4, -6, -8, -10, -12, -14, -16, -18]);       // 10 days, never two in a row
+  assert.ok(Habits.isUnlocked(HABIT_REWARDS.find(r => r.id === 'flame'), gappy));
+});
+
+test('reading the whole Bible unlocks its own rewards, and they stay after starting again', () => {
+  const st = state();
+  days(st, [0]);
+  const scroll = HABIT_REWARDS.find(r => r.id === 'scroll');
+  assert.ok(!Habits.isUnlocked(scroll, st));
+  BOOKS.forEach(([b, n]) => { for (let c = 1; c <= n; c++) st.progress[`${b}-${c}`] = true; });
+  assert.equal(Habits.readThroughCount(st), 1);
+  assert.ok(Habits.isUnlocked(scroll, st));
+  st.readThroughs = [{ finished: '2026-11-30' }];
+  st.progress = {};
+  assert.equal(Habits.readThroughCount(st), 1, 'the finished read-through still counts');
+  assert.ok(Habits.isUnlocked(scroll, st) && !Habits.isUnlocked(HABIT_REWARDS.find(r => r.id === 'books'), st));
+  assert.ok(Habits.upcoming(st, 50).every(u => !u.reward.readThroughs), 'Coming up lists day rewards only');
 });
 
 test('a gold title takes a year, and royal purple two', () => {
@@ -70,8 +89,8 @@ test('every reward has a name, a kind, and a clear way to unlock it', () => {
   const ids = new Set();
   HABIT_REWARDS.forEach(r => {
     assert.ok(r.id && !ids.has(r.id)); ids.add(r.id);
-    assert.ok(['badge', 'title', 'color'].includes(r.kind));
-    assert.ok((r.days >= 0) !== !!r.streak || r.days === undefined, `${r.id}: days or streak`);
+    assert.ok(['badge', 'title', 'color', 'style'].includes(r.kind));
+    assert.ok((r.days >= 0) !== (r.readThroughs >= 1), `${r.id}: days or read-throughs, not both`);
     if (r.kind === 'badge') assert.ok(r.icon, `${r.id} needs an icon`);
   });
 });

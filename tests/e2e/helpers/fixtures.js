@@ -9,6 +9,8 @@ const { FakeSupabase } = require('./fake-supabase');
 const { expect } = base;
 
 async function stubExternal(context) {
+  // Don't save the whole Bible in the background in every test (tests/e2e/habits.spec.js has one that does).
+  await context.addInitScript(() => { window.CODE_BIBLE_NO_AUTO_DOWNLOAD = true; });
   await context.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   await context.route(/cdn\.jsdelivr\.net/, r => r.fulfill({ status: 200, contentType: 'text/javascript', body: '/* stubbed in tests */' }));
 }

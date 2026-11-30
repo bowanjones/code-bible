@@ -55,6 +55,8 @@ const CACHE_URLS = [
   'js/celebrate.js',
   'js/plans.js',
   'js/book-info.js',
+  'js/search.js',
+  'js/crossrefs.js',
   'js/app.js'
 ];
 

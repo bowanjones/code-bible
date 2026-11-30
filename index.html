@@ -68,6 +68,7 @@
        mark-as-read toggle and advances straight into whatever comes next. -->
   <div class="view story-read" id="view-story-read">
     <button class="back-btn" id="backFromStoryRead">&larr; Story</button>
+    <div class="reader-aa-wrap"><button type="button" class="reader-aa" id="aaStoryRead" aria-label="Text size and reading settings" title="Text size and reading settings"><span class="aa-small">A</span><span class="aa-big">A</span></button></div>
     <h2 id="storyReadTitle" style="font-size:24px; margin:6px 0 2px;"></h2>
     <p class="meta" id="storyReadLabel" style="font-size:13px; color:var(--ink-soft); margin:0 0 6px;"></p>
     <div class="split-toggle-row" id="splitRowRead"><button type="button" class="split-toggle" id="splitToggleRead" aria-pressed="false" title="Show the reading and your notes next to each other">Side by side</button></div>
@@ -81,7 +82,7 @@
 
   <!-- BIBLE: browse books/chapters, read scripture, take notes, play that chapter's game pack. -->
   <div class="view" id="view-library">
-    <input class="search" id="bookSearch" placeholder="Search books or sections, like &ldquo;Gospels&rdquo;&hellip;" aria-label="Search books or sections">
+    <input class="search" id="bookSearch" type="search" placeholder="Search books, verses, or go to &ldquo;John 3:16&rdquo;&hellip;" aria-label="Search books, sections and every verse">
     <div id="bookList"></div>
   </div>
 
@@ -95,6 +96,7 @@
 
   <div class="view detail" id="view-detail">
     <button class="back-btn" id="backToChapters">&larr; <span id="backLabel"></span></button>
+    <div class="reader-aa-wrap"><button type="button" class="reader-aa" id="aaDetail" aria-label="Text size and reading settings" title="Text size and reading settings"><span class="aa-small">A</span><span class="aa-big">A</span></button></div>
     <h2 id="detailTitle"></h2>
     <p class="meta" id="detailMeta"></p>
     <div class="split-toggle-row"><button type="button" class="split-toggle" id="splitToggleDetail" aria-pressed="false" title="Show the reading and your notes next to each other">Side by side</button></div>
@@ -217,8 +219,8 @@
       <p class="hint" style="margin-top:-6px;">Short reflections tied to what's in the story — tap one to read it and write your own response, any time, whether or not you've gotten there yet in Story mode.</p>
       <div id="devotionalsList"></div>
 
-      <p class="section-heading">Study plans</p>
-      <p class="hint">Multi-day studies that aren't tied to a specific reading — coming soon.</p>
+      <p class="section-heading">Reading plans</p>
+      <p class="hint">Multi-day plans and topical studies are in the <button type="button" class="link-btn" data-goto-hubtab="plans">Plans</button> tab.</p>
     </div>
 
     <div id="hubNotes" style="display:none;">
@@ -252,17 +254,11 @@
 
     <div class="settings-section">
       <label class="field-label">Appearance</label>
-      <div class="settings-row">
-        <span>Dark mode</span>
-        <button id="themeToggleSettings" class="theme-toggle" type="button">Dark mode</button>
-      </div>
-      <label class="field-label" style="margin-top:14px;">Text size</label>
-      <div class="segmented" id="textSizeTabs">
-        <button class="seg-btn" data-size="small">Small</button>
-        <button class="seg-btn" data-size="medium">Medium</button>
-        <button class="seg-btn" data-size="large">Large</button>
-      </div>
-      <p class="hint">Affects scripture and devotional reading text.</p>
+      <div class="mark-row"><span>Dark mode</span><button class="toggle" id="themeToggleSettings" type="button" role="switch" aria-label="Dark mode" aria-checked="false"></button></div>
+      <label class="field-label" style="margin-top:4px;">Text size</label>
+      <div class="segmented text-size-seg" id="textSizeTabs" role="group" aria-label="Text size"></div>
+      <div class="mark-row" style="margin-top:14px;"><span>Reading only<br><small class="hint" style="font-weight:400;">Hide the buttons and tabs while you read</small></span><button class="toggle" id="focusModeSetting" type="button" role="switch" aria-label="Reading only" aria-checked="false"></button></div>
+      <p class="hint">Text size and reading only also live on the <strong>Aa</strong> button on every reading screen.</p>
     </div>
 
     <div class="settings-section" id="storySettingsSection">
@@ -319,11 +315,14 @@
       <div class="reward-grid" id="titleGrid"></div>
       <p class="hint" style="margin-bottom:4px;">Title colour</p>
       <div class="reward-grid" id="colorGrid"></div>
+      <p class="hint" style="margin-bottom:4px;">Title style</p>
+      <div class="reward-grid" id="styleGrid"></div>
       <p class="hint" id="profileNext"></p>
     </div>
 
     <div class="settings-section" id="offlineSection">
       <label class="field-label">Offline</label>
+      <div class="mark-row"><span>Keep the whole Bible on this device<br><small class="hint" style="font-weight:400;">About 7 MB, about the size of two photos</small></span><button class="toggle" id="offlineAutoSetting" type="button" role="switch" aria-label="Keep the whole Bible on this device" aria-checked="true"></button></div>
       <p class="hint" style="margin-top:0;" id="offlineStatus">Checking&hellip;</p>
       <button class="secondary-btn" id="offlineDownloadBtn" type="button" style="width:auto; padding:10px 16px;">Download for offline</button>
       <p class="hint">Your progress, notes and goals are always saved on this device first, with or without a connection. If you&rsquo;re signed in, they sync to your account when you&rsquo;re back online.</p>
@@ -336,23 +335,25 @@
     </div>
 
     <div class="settings-section" id="accountSection">
-      <label class="field-label">Account</label>
+      <label class="field-label">Account &amp; your data</label>
       <div id="accountBody"></div>
-    </div>
-
-    <div class="settings-section">
-      <label class="field-label">Your data</label>
-      <p class="hint">Your data is always saved on this device. Sign in above to also back it up to your account, or export a backup file to keep it safe or move it to another device.</p>
-      <button class="secondary-btn" id="exportDataBtn" style="width:auto; padding:10px 16px; margin-right:8px;">Export my data</button>
-      <button class="secondary-btn" id="importDataBtn" style="width:auto; padding:10px 16px;">Import data</button>
+      <p class="hint">Everything is saved on this device first. Sign in to back it up to your account, or save a backup file to keep it safe or move it to another device.</p>
+      <div class="data-buttons">
+        <button class="secondary-btn" id="exportDataBtn" type="button">Export my data</button>
+        <button class="secondary-btn" id="importDataBtn" type="button">Import a backup</button>
+      </div>
       <input type="file" id="importDataFile" accept="application/json" style="display:none;">
       <p class="hint" id="dataStatus"></p>
     </div>
 
-    <div class="settings-section">
-      <label class="field-label">Reset</label>
-      <p class="hint">Clears all reading progress, notes, devotionals, high scores, and friends on this device — and in your account too, if you're signed in. This can't be undone — export a backup first if you're not sure.</p>
-      <button class="secondary-btn" id="resetProgressBtn" style="width:auto; padding:10px 16px; color:var(--bad); border-color:var(--bad);">Reset all progress</button>
+    <div class="settings-section" id="resetSection">
+      <label class="field-label">Start over</label>
+      <div id="readAgainCard"></div>
+      <p class="hint" style="margin-top:0;">Clear just the parts you choose. Your rewards, streak, friends and settings stay.</p>
+      <div class="reset-options" id="resetOptions"></div>
+      <button class="secondary-btn" id="resetSelectedBtn" type="button" disabled>Clear what&rsquo;s checked</button>
+      <p class="hint" style="margin-top:18px;">Or reset everything: reading, Story, notes, scores, friends, rewards and settings, on this device and in your account if you&rsquo;re signed in. This can&rsquo;t be undone, so export a backup first if you&rsquo;re not sure.</p>
+      <button class="secondary-btn danger-btn" id="resetProgressBtn" type="button">Reset everything</button>
     </div>
   </div>
 
@@ -479,6 +480,8 @@
 <script src="js/celebrate.js"></script>
 <script src="js/plans.js"></script>
 <script src="js/book-info.js"></script>
+<script src="js/search.js"></script>
+<script src="js/crossrefs.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

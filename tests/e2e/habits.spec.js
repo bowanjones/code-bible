@@ -31,8 +31,8 @@ test('a long run of days unlocks badges, titles and colours, which show beside y
   await expect(page.locator('.profile-name')).toContainText('Bowan');
   await expect(page.locator('.profile-name')).toContainText('40');
   await expect(page.locator('.profile-badge')).toHaveText('\u{1F981}');
-  await expect(page.locator('.profile-title')).toHaveText('Disciple');
-  await expect(page.locator('.profile-title')).toHaveCSS('color', 'rgb(176, 122, 60)');
+  await expect(page.locator('#storyProfile .profile-title')).toHaveText('Disciple');
+  await expect(page.locator('#storyProfile .profile-title')).toHaveCSS('color', 'rgb(154, 106, 47)');
 });
 
 test('a reading goal: set it, read, and watch the tracker fill', async ({ page }) => {
@@ -76,6 +76,14 @@ test('Settings > Offline reports what is saved and can save everything', async (
   const s = await page.evaluate(() => Offline.status());
   expect(s.saved).toBe(s.total);
   expect(s.total).toBeGreaterThan(1189);
+  // Switching it off removes the saved copy; switching it on saves it again by itself.
+  await expect(page.locator('#offlineAutoSetting')).toHaveAttribute('aria-checked', 'true');
+  await page.click('#offlineAutoSetting');
+  await expect(page.locator('#offlineAutoSetting')).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(() => page.evaluate(async () => (await Offline.status()).saved), { timeout: 20_000 }).toBeLessThan(10);
+  await page.evaluate(() => { window.CODE_BIBLE_NO_AUTO_DOWNLOAD = false; });
+  await page.click('#offlineAutoSetting');
+  await expect.poll(() => page.evaluate(async () => { const st = await Offline.status(); return st.saved === st.total; }), { timeout: 90_000 }).toBe(true);
 });
 
 test('going offline shows a reassuring pill, and coming back removes it', async ({ page, context }) => {

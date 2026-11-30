@@ -125,7 +125,7 @@ const Reminders = {
 };
 
 // ---------------------------------------------------------------- Settings > Reminders
-// Draws the reminder picker. Saves the choice as it changes, and the two buttons add it to a calendar.
+// Draws the reminder picker. Saves the choice as it changes; "Add to calendar" then asks which calendar.
 function renderReminderSettings() {
   const box = document.getElementById('reminderPicker');
   if (!box || typeof Storage === 'undefined') return;
@@ -147,9 +147,15 @@ function renderReminderSettings() {
     <div class="section-chips reminder-minutes">${REMINDER_MINUTES.map(m => chip(m === 60 ? '1 hour' : `${m} min`, r.minutes === m, `data-minutes="${m}"`)).join('')}</div>
     <p class="reminder-summary" id="reminderSummary">${escapeText(Reminders.describe(r))}</p>
     <div class="reminder-actions">
-      <button type="button" class="primary-btn" id="reminderIcsBtn">Add to Apple or Outlook Calendar</button>
-      <a class="secondary-btn" id="reminderGoogleBtn" target="_blank" rel="noopener" href="${escapeText(Reminders.googleUrl(r, { url: appUrl() }))}">Add to Google Calendar</a>
+      <button type="button" class="primary-btn" id="reminderAddBtn" aria-expanded="false" aria-controls="reminderChoices">Add to calendar</button>
+      <div class="reminder-choices" id="reminderChoices" hidden>
+        <p class="hint" style="margin:0 0 8px;">Which calendar do you use?</p>
+        <button type="button" class="secondary-btn" id="reminderIcsBtn">Apple Calendar <small>(iPhone, iPad, Mac) or Outlook</small></button>
+        <a class="secondary-btn" id="reminderGoogleBtn" target="_blank" rel="noopener" href="${escapeText(Reminders.googleUrl(r, { url: appUrl() }))}">Google Calendar</a>
+      </div>
     </div>`;
+  const add = document.getElementById('reminderAddBtn'), choices = document.getElementById('reminderChoices');
+  add.onclick = () => { choices.hidden = !choices.hidden; add.setAttribute('aria-expanded', choices.hidden ? 'false' : 'true'); };
   box.querySelectorAll('[data-freq]').forEach(b => { b.onclick = () => save({ freq: b.dataset.freq }); });
   box.querySelectorAll('[data-day]').forEach(b => {
     b.onclick = () => {

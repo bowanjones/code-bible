@@ -165,9 +165,36 @@ function mergeStates(local, cloud) {
   ['storyPath', 'storyGames', 'prefsUpdatedAt'].forEach(k => { if (prefs[k] !== undefined) out[k] = prefs[k]; });
 
   const prefer = (!local.versionChosen && cloud.versionChosen) ? cloud : local;
-  ['theme', 'textSize', 'bibleVersion', 'versionChosen'].forEach(k => {
+  ['theme', 'textSize', 'bibleVersion', 'versionChosen', 'focusMode'].forEach(k => {
     if (prefer[k] !== undefined) out[k] = prefer[k];
   });
+
+  // The chapter you last opened (the Bible tab's Continue button): the most recent one.
+  if (local.lastOpened || cloud.lastOpened) out.lastOpened = ((cloud.lastOpened && cloud.lastOpened.at) || 0) > ((local.lastOpened && local.lastOpened.at) || 0) ? cloud.lastOpened : local.lastOpened;
+
+  // Your own book order (Story > Reading order > My order): whichever side changed it last.
+  if (local.bookOrder || cloud.bookOrder) out.bookOrder = lastChanged(local.bookOrder, cloud.bookOrder) || null;
+
+  // Finished read-throughs of the whole Bible: the longer list (each device only ever adds).
+  if (local.readThroughs || cloud.readThroughs) {
+    const l = local.readThroughs || [], c = cloud.readThroughs || [];
+    out.readThroughs = l.length >= c.length ? l : c;
+  }
+
+  // Settings > Start over: after a part was cleared on one device, that device's copy of the
+  // part wins outright, so the other device's old copy can't bring it back.
+  if (local.resets || cloud.resets) {
+    const lr = local.resets || {}, cr = cloud.resets || {};
+    out.resets = {};
+    const parts = typeof RESET_PARTS !== 'undefined' ? RESET_PARTS : require('./storage.js').RESET_PARTS;
+    Object.keys(parts).forEach(part => {
+      const l = lr[part] || 0, c = cr[part] || 0;
+      if (l || c) out.resets[part] = Math.max(l, c);
+      if (l === c) return;
+      const from = l > c ? local : cloud;
+      parts[part].fields.forEach(f => { if (from[f] !== undefined) out[f] = from[f]; else delete out[f]; });
+    });
+  }
 
   return out;
 }

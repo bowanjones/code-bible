@@ -1,5 +1,5 @@
 :root{
-  --ink:#22303f; --ink-soft:#5a6b7a; --ink-faint:#93a2ae;
+  --ink:#22303f; --ink-soft:#4f5f6e; --ink-faint:#6f7f8c;
   --parchment:#eef0e9; --parchment-raised:#f7f8f3;
   --brass:#a9793f; --brass-deep:#7c581f; --brass-tint:#f1e6d2;
   --line: rgba(34,48,63,0.12); --line-strong: rgba(34,48,63,0.22);
@@ -20,8 +20,10 @@
 @media (min-width:1000px){ :root{ --content-w:760px; --nav-h:0px; --rail-w:96px; } }
 body.text-small{ --reading-font-size:14px; }
 body.text-large{ --reading-font-size:19px; }
+body.text-xl{ --reading-font-size:22px; }
+body.text-xxl{ --reading-font-size:26px; }
 body.theme-dark {
-  --ink:#f1f4f7; --ink-soft:#b0b8c8; --ink-faint:#8fa0b3;
+  --ink:#f1f4f7; --ink-soft:#c0c8d6; --ink-faint:#a3b1c2;
   --parchment:#101520; --parchment-raised:#192132;
   --brass:#d7b27f; --brass-deep:#f5da9d; --brass-tint:#232a38;
   --line: rgba(255,255,255,0.1); --line-strong: rgba(255,255,255,0.18);
@@ -102,7 +104,7 @@ body.theme-dark .bottom-nav .story-orb{color:#101520;}
 
 /* Games grid */
 .games-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:12px;}
-.game-card{background:var(--parchment-raised); border:1px solid var(--line); border-radius:12px; padding:18px; text-align:center; cursor:pointer;}
+.game-card{color:var(--ink); background:var(--parchment-raised); border:1px solid var(--line); border-radius:12px; padding:18px; text-align:center; cursor:pointer;}
 .gc-title{font-weight:700; font-size:16px; margin-bottom:6px}
 .gc-sub{font-size:13px; color:var(--ink-soft)}
 .gc-best{font-size:12px; font-weight:700; color:var(--brass-deep); margin-top:5px;}
@@ -659,3 +661,103 @@ body.theme-dark .chip.active{color:#101520;}
 .book-info dt{color:var(--ink-soft); font-weight:600;}
 .book-info dd{margin:0;}
 .book-info-note{font-size:12px; color:var(--ink-faint); margin:6px 14px 12px;}
+
+/* ---- Messages ("New rewards unlocked", "Saved", ...): top of the screen, tap to close */
+.app-toast{position:fixed; left:50%; top:calc(env(safe-area-inset-top, 0px) + 12px); transform:translateX(-50%); width:max-content; max-width:min(90vw, 420px);
+  background:var(--ink); color:var(--parchment); padding:10px 16px; border-radius:12px; font-size:13px; line-height:1.4; z-index:40000;
+  box-shadow:0 8px 24px rgba(0,0,0,.25); text-align:center; display:none; cursor:pointer; animation:toast-in .2s ease-out;}
+@keyframes toast-in{from{opacity:0; transform:translate(-50%,-8px);} to{opacity:1; transform:translate(-50%,0);}}
+/* Buttons don't inherit the text colour by default, which left titles black in dark mode. */
+button.row, .reward-grid button, .version-grid button, .plan-card, .book-row{color:inherit;}
+
+/* ---- Title colours and styles (rewards, js/habits.js). Each colour has a light-mode and a
+   dark-mode shade so it stays readable on both backgrounds. */
+:root{ --title-olive:#5f7524; --title-bronze:#9a6a2f; --title-ocean:#23708f; --title-silver:#6b7783;
+  --title-crimson:#a8313f; --title-gold:#a88414; --title-purple:#6d3fb0; }
+body.theme-dark{ --title-olive:#a9c46a; --title-bronze:#dda466; --title-ocean:#6cc3e3; --title-silver:#c3ccd6;
+  --title-crimson:#f08592; --title-gold:#f0cd5a; --title-purple:#c4a3f5; }
+.profile-title{display:inline-block;}
+.title-style-underline{text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:4px;}
+.title-style-highlight{background:color-mix(in srgb, currentColor 15%, transparent); padding:1px 8px; border-radius:6px;}
+.title-style-glow{text-shadow:0 0 4px color-mix(in srgb, currentColor 55%, transparent), 0 0 12px color-mix(in srgb, currentColor 45%, transparent), 0 0 22px color-mix(in srgb, currentColor 30%, transparent);}
+.title-style-frame{border:1.5px solid currentColor; padding:0 9px; border-radius:999px;}
+.title-style-gilded{padding:1px 9px; border-radius:6px; border:1px solid #c9a227; background:linear-gradient(135deg, rgba(240,205,90,.28), rgba(201,162,39,.08)); box-shadow:inset 0 0 0 2px rgba(240,205,90,.18);}
+.reward-chip .profile-title{font-size:13px;}
+
+/* ---- Aa: text size, dark mode and reading only, on every reading screen */
+.view.detail, .view.story-read{position:relative;}
+#detailTitle, #storyReadTitle{padding-right:56px;}
+.reader-aa-wrap{position:absolute; top:0; right:0; z-index:30;}
+.reader-aa{width:44px; height:40px; border-radius:12px; border:1px solid var(--line-strong); background:var(--parchment-raised); color:var(--ink); cursor:pointer; display:inline-flex; align-items:baseline; justify-content:center; gap:1px; font-family:'Source Serif 4',serif; padding:8px 0 0;}
+.reader-aa .aa-small{font-size:13px;} .reader-aa .aa-big{font-size:19px; font-weight:600;}
+.aa-menu{position:absolute; top:46px; right:0; width:270px; background:var(--parchment-raised); border:1px solid var(--line-strong); border-radius:14px; padding:12px 14px; box-shadow:0 12px 32px rgba(0,0,0,.18); z-index:40;}
+.aa-label{font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-faint); margin:0 0 8px;}
+.aa-row{display:flex; align-items:center; justify-content:space-between; font-size:14px; padding:10px 0 0; margin-top:10px; border-top:1px solid var(--line);}
+.text-size-seg .seg-btn{display:inline-flex; align-items:flex-end; justify-content:center; min-height:40px; font-family:'Source Serif 4',serif;}
+/* Reading only */
+body.focus-read:has(#view-detail.active) header.top, body.focus-read:has(#view-story-read.active) header.top,
+body.focus-read:has(#view-detail.active) .bottom-nav, body.focus-read:has(#view-story-read.active) .bottom-nav,
+body.focus-read #view-detail .split-toggle-row, body.focus-read #view-story-read .split-toggle-row,
+body.focus-read #detailMeta, body.focus-read #storyReadLabel, body.focus-read #bibleSourceHint{display:none !important;}
+body.focus-read:has(#view-detail.active) .app{padding-bottom:40px;}
+
+/* ---- Bible tab: Continue, and Read it again */
+.continue-card{display:flex; align-items:center; gap:12px; width:100%; text-align:left; background:var(--brass-tint); border:1px solid var(--brass); color:var(--ink); border-radius:14px; padding:14px 16px; margin:0 0 14px; cursor:pointer;}
+.continue-label{font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--brass-deep);}
+.continue-ref{font-size:19px; font-weight:600; flex:1;}
+.continue-arrow{font-size:24px; color:var(--brass-deep);}
+.continue-card .continue-label{width:84px; flex-shrink:0;}
+.read-again-card{display:flex; gap:12px; background:var(--good-tint); border:1px solid var(--good); border-radius:14px; padding:14px 16px; margin:0 0 14px;}
+.read-again-card p{margin:4px 0 10px; font-size:14px; line-height:1.45;}
+.read-again-icon{font-size:28px;}
+.read-again-btn{width:auto; padding:9px 16px; margin:0;}
+
+/* ---- Settings: account buttons, and Start over */
+.data-buttons{display:flex; flex-wrap:wrap; gap:8px;}
+.data-buttons .secondary-btn, #resetSelectedBtn, .danger-btn{width:auto; padding:10px 16px; margin:0;}
+.danger-btn{color:var(--bad); border-color:var(--bad);}
+.reset-options{display:grid; gap:6px; margin:0 0 12px;}
+.check-row{display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--parchment-raised); font-size:14px; cursor:pointer;}
+.check-row input{width:18px; height:18px; accent-color:var(--brass);}
+
+/* Reminders: one "Add to calendar" button, then the choice of calendar */
+.reminder-choices{display:grid; gap:8px; margin-top:10px; padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--parchment-raised);}
+.reminder-choices .secondary-btn{margin:0; text-align:center; text-decoration:none; color:var(--ink);}
+.reminder-choices small{color:var(--ink-soft); font-weight:400;}
+.reminder-actions .reminder-choices{flex-basis:100%;}
+.reminder-actions .reminder-choices .secondary-btn{width:100%; justify-content:center; flex-wrap:wrap; gap:4px;}
+.share-verse-all{position:sticky; top:-6px; background:var(--parchment-raised); z-index:1;}
+
+/* ---- My reading order editor */
+.book-order-card{max-width:460px; width:100%; max-height:88vh; display:flex; flex-direction:column; text-align:left;}
+.book-order-starts{margin-bottom:10px;}
+.book-order-list{list-style:none; margin:0; padding:0; overflow-y:auto; flex:1; min-height:200px; border:1px solid var(--line); border-radius:12px;}
+.book-order-row{display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid var(--line); background:var(--parchment-raised); touch-action:pan-y;}
+.book-order-row.dragging{background:var(--brass-tint); box-shadow:0 6px 16px rgba(0,0,0,.15); position:relative; z-index:2;}
+.book-order-handle{cursor:grab; font-size:20px; color:var(--ink-faint); padding:2px 6px; touch-action:none; user-select:none;}
+.book-order-num{width:22px; text-align:right; font-size:12px; color:var(--ink-faint);}
+.book-order-name{flex:1; font-size:15px;}
+.book-order-move{width:32px; height:32px; border-radius:8px; border:1px solid var(--line); background:var(--parchment); color:var(--ink); cursor:pointer;}
+.book-order-move:disabled{opacity:.3; cursor:default;}
+.book-order-actions{display:flex; gap:10px; justify-content:flex-end; margin-top:12px;}
+.book-order-actions button{width:auto; margin:0; padding:10px 16px;}
+.reminder-choices[hidden], .section-chips[hidden]{display:none !important;}
+
+/* ---- Search every verse (js/search.js) */
+.search-head{font-size:13px; color:var(--ink-soft); margin:6px 0 10px;}
+.search-results{display:grid; gap:6px;}
+.search-hit{display:block; width:100%; text-align:left; background:var(--parchment-raised); border:1px solid var(--line); border-radius:10px; padding:10px 12px; color:var(--ink); cursor:pointer; font:inherit;}
+.search-hit:hover{border-color:var(--brass);}
+.search-ref{display:block; font-size:12px; font-weight:700; color:var(--brass-deep); margin-bottom:3px;}
+.search-text{font-family:'Source Serif 4',serif; font-size:15px; line-height:1.5;}
+.search-text mark{background:var(--brass-tint); color:inherit; border-radius:3px; padding:0 2px; box-shadow:inset 0 -2px 0 var(--brass);}
+.go-to-ref .continue-label{width:auto; margin-right:4px;}
+.verse-flash{background:var(--brass-tint); box-shadow:0 0 0 3px var(--brass-tint); border-radius:4px; transition:background 1s;}
+
+/* ---- See also: cross-references in Study help (js/crossrefs.js) */
+.xref-list{display:grid; gap:6px;}
+.xref{display:block; width:100%; text-align:left; background:var(--parchment-raised); border:1px solid var(--line); border-radius:10px; padding:9px 12px; color:var(--ink); cursor:pointer; font:inherit;}
+.xref:hover{border-color:var(--brass);}
+.xref-ref{display:block; font-size:13px; font-weight:700; color:var(--brass-deep); margin-bottom:2px;}
+.xref-text{display:block; font-family:'Source Serif 4',serif; font-size:14px; line-height:1.45; color:var(--ink-soft);}
+.xref-credit{font-size:11px; margin:6px 0 0;}

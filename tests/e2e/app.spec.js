@@ -378,9 +378,15 @@ test.describe('Friends', () => {
     await expect(page.locator('#shareVerseBtn')).toBeDisabled();
     await page.selectOption('#shareVerseBook', 'Genesis');
     await page.selectOption('#shareVerseChapter', '1');
-    await expect(page.locator('.share-verse-item')).toHaveCount(31);
-    await page.locator('.share-verse-item').nth(0).locator('input').check();
-    await page.locator('.share-verse-item').nth(1).locator('input').check();
+    const verses = page.locator('.share-verse-item:not(.share-verse-all)');
+    await expect(verses).toHaveCount(31);
+    // Select all, then none, with one tap each.
+    await page.locator('#shareVerseAll').check();
+    await expect(page.locator('#shareVerseBtn')).toHaveText('Share 31 verses');
+    await page.locator('#shareVerseAll').uncheck();
+    await expect(page.locator('#shareVerseBtn')).toBeDisabled();
+    await verses.nth(0).locator('input').check();
+    await verses.nth(1).locator('input').check();
     await expect(page.locator('#shareVerseBtn')).toBeEnabled();
     await page.click('#shareVerseBtn');
     await expect(page.locator('#shareVerseStatus')).toContainText('Copied');

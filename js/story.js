@@ -88,11 +88,14 @@ function renderStoryHome() {
 
   renderPathPicker('storyPathTabs', renderStoryHome);
 
-  // The books, with a heading wherever the section changes (Bible order and section
-  // starts; the chronological order mixes sections too much for headings to help).
+  // The books, with a heading wherever the section changes, but only when each section's books
+  // stay together (Bible order, or Gospels first). When an order mixes sections (chronological,
+  // or your own), headings would just repeat, so there are none.
   const list = document.getElementById('storyBookList');
   list.innerHTML = '';
-  const headed = StoryEngine.pathId() !== 'chronological' && typeof bookSection === 'function';
+  const books = StoryEngine.pathBooks();
+  const runs = typeof bookSection === 'function' ? books.map(bookSection).filter((sec, i, all) => sec && sec !== all[i - 1]) : [];
+  const headed = runs.length > 0 && new Set(runs).size === runs.length;
   let lastSection = null;
   StoryEngine.pathBooks().forEach(book => {
     const sec = headed ? bookSection(book) : null;
@@ -115,40 +118,164 @@ function sectionHeading(text) {
 }
 
 // The reading-order picker, drawn the same way on the Story home and in Settings:
-// Bible order | Chronological | By section, and under "By section" a chip for each grouping
-// (The Law, History, ... Revelation). Picking a chip starts the Story from that section.
+// Bible order | Chronological | My order. "My order" opens BookOrderEditor below.
 const pathPickerOpen = {};
 function renderPathPicker(id, rerender) {
   const seg = document.getElementById(id), chips = document.getElementById(id + 'Sections');
   if (!seg) return;
   const current = StoryEngine.pathId();
-  const bySection = !!(STORY_PATHS[current] && STORY_PATHS[current].section);
-  const open = bySection || pathPickerOpen[id];
+  // "My order" also covers the older "start from a section" orders.
+  const mine = current === 'custom' || /^from-/.test(current);
   seg.innerHTML = '';
-  [['canonical', 'Bible order'], ['chronological', 'Chronological'], ['sections', 'By section']].forEach(([path, label]) => {
+  [['canonical', 'Bible order'], ['chronological', 'Chronological'], ['custom', 'My order']].forEach(([path, label]) => {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'seg-btn'; b.dataset.path = path; b.textContent = label;
-    b.classList.toggle('active', path === 'sections' ? open : (!pathPickerOpen[id] && path === current));
+    b.classList.toggle('active', path === 'custom' ? mine : path === current);
     b.onclick = () => {
-      if (path === 'sections') pathPickerOpen[id] = true;
-      else { pathPickerOpen[id] = false; setStoryPath(path); }
+      if (path === 'custom') { BookOrderEditor.open(rerender); return; }
+      setStoryPath(path);
       rerender();
     };
     seg.appendChild(b);
   });
   if (!chips) return;
-  chips.hidden = !open;
-  chips.innerHTML = '';
-  if (!open || typeof BOOK_SECTIONS === 'undefined') return;
-  BOOK_SECTIONS.forEach(sec => {
-    const path = 'from-' + sec.id;
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'chip' + (path === current ? ' active' : ''); b.dataset.path = path;
-    b.textContent = sec.name;
-    b.onclick = () => { setStoryPath(path); rerender(); };
-    chips.appendChild(b);
-  });
+  chips.hidden = !mine;
+  chips.innerHTML = mine
+    ? `<span class="hint" style="margin:0;">${escapeText(BookOrderEditor.summary())}</span> <button type="button" class="link-btn">Change</button>`
+    : '';
+  if (mine) chips.querySelector('button').onclick = () => BookOrderEditor.open(rerender);
 }
+
+// The "My order" editor: every book of the Bible in a list you rearrange by dragging the
+// handle, or with the arrows. Start from Bible order, chronological, or with a section first.
+const BookOrderEditor = {
+  canon() { return BOOKS.map(b => b[0]); },
+
+  // The order to start editing from: what's in use now (so "Change" picks up where you were).
+  currentOrder() {
+    const p = STORY_PATHS[StoryEngine.pathId()];
+    const list = (p && p.books) ? p.books.slice() : this.canon();
+    this.canon().forEach(b => { if (!list.includes(b)) list.push(b); });
+    return list.filter(b => this.canon().includes(b));
+  },
+
+  summary() {
+    const order = this.currentOrder();
+    return `Starts with ${order.slice(0, 3).join(', ')}\u2026`;
+  },
+
+  open(onDone) {
+    this.order = this.currentOrder();
+    this.onDone = onDone;
+    let modal = document.getElementById('bookOrderModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'bookOrderModal';
+      modal.className = 'modal-overlay';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-labelledby', 'bookOrderTitle');
+      document.body.appendChild(modal);
+    }
+    modal.innerHTML = `<div class="modal-card book-order-card">
+        <h2 class="serif" id="bookOrderTitle" style="margin:0 0 4px; font-size:20px;">My reading order</h2>
+        <p class="hint" style="margin:0 0 10px;">Drag a book by its handle, or use the arrows. The Story follows this order, and it\u2019s saved to your account if you\u2019re signed in.</p>
+        <p class="aa-label" style="margin-bottom:6px;">Start from</p>
+        <div class="section-chips book-order-starts">
+          <button type="button" class="chip" data-start="canonical">Bible order</button>
+          <button type="button" class="chip" data-start="chronological">Chronological</button>
+          ${BOOK_SECTIONS.map(sec => `<button type="button" class="chip" data-start="from-${sec.id}">${escapeText(sec.name)} first</button>`).join('')}
+        </div>
+        <ol class="book-order-list" id="bookOrderList"></ol>
+        <div class="book-order-actions">
+          <button type="button" class="secondary-btn" id="bookOrderCancel">Cancel</button>
+          <button type="button" class="primary-btn" id="bookOrderSave">Use this order</button>
+        </div>
+      </div>`;
+    modal.style.display = 'flex';
+    modal.querySelectorAll('[data-start]').forEach(b => {
+      b.onclick = () => {
+        const p = STORY_PATHS[b.dataset.start];
+        this.order = (p && p.books) ? p.books.slice() : this.canon();
+        this.drawList();
+      };
+    });
+    modal.querySelector('#bookOrderCancel').onclick = () => this.close();
+    modal.querySelector('#bookOrderSave').onclick = () => this.save();
+    modal.onclick = e => { if (e.target === modal) this.close(); };
+    this.drawList();
+    modal.querySelector('#bookOrderSave').focus();
+  },
+
+  drawList() {
+    const list = document.getElementById('bookOrderList');
+    list.innerHTML = this.order.map((b, i) => `<li class="book-order-row" data-book="${escapeText(b)}">
+        <span class="book-order-handle" aria-hidden="true" title="Drag to move">\u2807</span>
+        <span class="book-order-num">${i + 1}</span>
+        <span class="book-order-name">${escapeText(b)}</span>
+        <button type="button" class="book-order-move" data-move="-1" aria-label="Move ${escapeText(b)} up"${i === 0 ? ' disabled' : ''}>\u2191</button>
+        <button type="button" class="book-order-move" data-move="1" aria-label="Move ${escapeText(b)} down"${i === this.order.length - 1 ? ' disabled' : ''}>\u2193</button>
+      </li>`).join('');
+    list.querySelectorAll('.book-order-move').forEach(btn => {
+      btn.onclick = () => {
+        const book = btn.closest('li').dataset.book;
+        this.move(book, this.order.indexOf(book) + Number(btn.dataset.move));
+        this.drawList();
+        const again = list.querySelector(`li[data-book="${CSS.escape(book)}"] [data-move="${btn.dataset.move}"]`);
+        if (again && !again.disabled) again.focus();
+      };
+    });
+    list.querySelectorAll('.book-order-handle').forEach(h => { h.onpointerdown = e => this.drag(e, h.closest('li')); });
+  },
+
+  move(book, to) {
+    const from = this.order.indexOf(book);
+    if (from < 0 || to < 0 || to >= this.order.length) return;
+    this.order.splice(from, 1);
+    this.order.splice(to, 0, book);
+  },
+
+  // Drag by the handle (mouse, finger or pen): the row follows the pointer, then drops.
+  drag(e, row) {
+    e.preventDefault();
+    const list = row.parentElement;
+    row.classList.add('dragging');
+    const onMove = ev => {
+      const over = document.elementFromPoint(ev.clientX, ev.clientY);
+      const target = over && over.closest && over.closest('.book-order-row');
+      if (target && target !== row && target.parentElement === list) {
+        const r = target.getBoundingClientRect();
+        list.insertBefore(row, ev.clientY > r.top + r.height / 2 ? target.nextSibling : target);
+      }
+      const box = list.getBoundingClientRect();
+      if (ev.clientY < box.top + 30) list.scrollTop -= 12;
+      else if (ev.clientY > box.bottom - 30) list.scrollTop += 12;
+    };
+    const onUp = () => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      row.classList.remove('dragging');
+      this.order = [...list.querySelectorAll('.book-order-row')].map(li => li.dataset.book);
+      this.drawList();
+    };
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+  },
+
+  save() {
+    Storage.state.bookOrder = { books: this.order.slice(), updatedAt: Date.now() };
+    Storage.save();
+    Storage.setStoryPref('storyPath', 'custom');
+    this.close();
+    if (typeof toast === 'function') toast(`Your order is set: ${this.order.slice(0, 2).join(', ')}, and on.`);
+  },
+
+  close() {
+    const modal = document.getElementById('bookOrderModal');
+    if (modal) modal.style.display = 'none';
+    if (this.onDone) this.onDone();
+  }
+};
 
 // "1 rest day saved", or how long until the first one. Rest days: see habits.js.
 function restDayText(si) {
@@ -158,7 +285,7 @@ function restDayText(si) {
 }
 
 function setStoryPath(path) {
-  if (!STORY_PATHS[path] || path === StoryEngine.pathId()) return;
+  if (!(path in STORY_PATHS) || path === StoryEngine.pathId()) return;
   Storage.setStoryPref('storyPath', path);
 }
 
@@ -176,7 +303,8 @@ function renderStoryProfile() {
       <div class="profile-badge">${d.badge || '\u{1F4D6}'}</div>
       <div style="flex:1; min-width:0;">
         <div class="profile-name">${name ? escapeText(name) : 'Welcome'}${d.showStreak && d.streak ? ` <span class="profile-streak">\u{1F525} ${d.streak}</span>` : ''}</div>
-        <div class="profile-title"${d.color ? ` style="color:${d.color}"` : ''}>${d.title ? escapeText(d.title) : (name ? '' : 'Add your name and pick a badge in Settings')}</div>
+        ${d.title ? `<div class="profile-title${d.style ? ' title-style-' + d.style : ''}"${d.color ? ` style="color:${d.color}"` : ''}>${escapeText(d.title)}</div>`
+          : `<div class="profile-title">${name ? '' : 'Add your name and pick a badge in Settings'}</div>`}
       </div>
       <button class="secondary-btn profile-edit" type="button">Rewards</button>
     </div>`;

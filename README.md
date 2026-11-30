@@ -245,6 +245,11 @@ Blue Letter Bible, Bible Gateway, Wikipedia and video searches for that passage,
 anything. This works for everyone with no setup. An AI **Ask a question** box can be added for signed-in readers;
 it stays hidden until you set it up, because it has a cost: see `docs/AI_SETUP.md`.
 
+
+**See also (cross-references):** select a verse and tap Look up to see related verses. The data is free (OpenBible.info, CC-BY) and needs adding once: see [docs/CROSS_REFERENCES.md](docs/CROSS_REFERENCES.md).
+
+**Search:** the Bible tab's search box finds books, sections and every verse (`love one another`, or `"love one another"` for the exact phrase), and goes straight to a reference like `John 3:16`.
+
 ## Tests and deploying
 
 ```

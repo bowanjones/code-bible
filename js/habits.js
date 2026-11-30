@@ -14,41 +14,59 @@
 // row earns a REST DAY (you can hold up to 2). If you miss a day and have a rest day saved,
 // it's used automatically and the streak carries on. Rest days are worked out from the
 // check-in dates alone, so they need no extra saved state and agree on every device.
-// Rewards unlock by TOTAL days opened (so missing one day never takes anything away), plus
-// a few that need a streak, for people who like a challenge. Once unlocked, a reward stays.
+// Rewards unlock by TOTAL days opened, so missing a day never takes anything away and
+// nothing is lost when a streak ends. The streak itself is separate: it shows beside your
+// name. A few rewards are for reading the whole Bible (see readThroughs below).
 
 const HABIT_REWARDS = [
   // Badges: shown beside your name.
   { id: 'seedling', kind: 'badge', icon: '\u{1F331}', name: 'Seedling', days: 1 },
   { id: 'lamb', kind: 'badge', icon: '\u{1F411}', name: 'Lamb', days: 3 },
-  { id: 'dove', kind: 'badge', icon: '\u{1F54A}️', name: 'Dove', days: 7 },
-  { id: 'flame', kind: 'badge', icon: '\u{1F525}', name: 'Flame', streak: 7 },
+  { id: 'dove', kind: 'badge', icon: '\u{1F54A}\u{FE0F}', name: 'Dove', days: 7 },
+  { id: 'flame', kind: 'badge', icon: '\u{1F525}', name: 'Flame', days: 10 },
   { id: 'fish', kind: 'badge', icon: '\u{1F41F}', name: 'Fish', days: 14 },
   { id: 'lion', kind: 'badge', icon: '\u{1F981}', name: 'Lion', days: 30 },
-  { id: 'star', kind: 'badge', icon: '\u{1F31F}', name: 'Star', streak: 30 },
+  { id: 'star', kind: 'badge', icon: '\u{1F31F}', name: 'Star', days: 40 },
   { id: 'camel', kind: 'badge', icon: '\u{1F42A}', name: 'Camel', days: 50 },
   { id: 'bear', kind: 'badge', icon: '\u{1F43B}', name: 'Bear', days: 75 },
   { id: 'eagle', kind: 'badge', icon: '\u{1F985}', name: 'Eagle', days: 100 },
-  { id: 'diamond', kind: 'badge', icon: '\u{1F48E}', name: 'Diamond', streak: 100 },
+  { id: 'diamond', kind: 'badge', icon: '\u{1F48E}', name: 'Diamond', days: 150 },
   { id: 'whale', kind: 'badge', icon: '\u{1F40B}', name: 'Whale', days: 200 },
   { id: 'tiger', kind: 'badge', icon: '\u{1F405}', name: 'Tiger', days: 300 },
   { id: 'crown', kind: 'badge', icon: '\u{1F451}', name: 'Crown', days: 365 },
   { id: 'rainbow', kind: 'badge', icon: '\u{1F308}', name: 'Rainbow', days: 500 },
-  { id: 'trophy', kind: 'badge', icon: '\u{1F3C6}', name: 'Trophy', streak: 365 },
+  { id: 'trophy', kind: 'badge', icon: '\u{1F3C6}', name: 'Trophy', days: 1000 },
+  { id: 'scroll', kind: 'badge', icon: '\u{1F4DC}', name: 'Whole Bible', readThroughs: 1 },
+  { id: 'books', kind: 'badge', icon: '\u{1F4DA}', name: 'Twice Through', readThroughs: 2 },
+  { id: 'temple', kind: 'badge', icon: '\u{1F3DB}\u{FE0F}', name: 'Three Times', readThroughs: 3 },
   // Titles: shown under your name.
   { id: 'seeker', kind: 'title', name: 'Seeker', days: 1 },
   { id: 'reader', kind: 'title', name: 'Reader', days: 7 },
   { id: 'disciple', kind: 'title', name: 'Disciple', days: 30 },
-  { id: 'steadfast', kind: 'title', name: 'Steadfast', streak: 50 },
+  { id: 'steadfast', kind: 'title', name: 'Steadfast', days: 60 },
   { id: 'faithful', kind: 'title', name: 'Faithful', days: 100 },
   { id: 'elder', kind: 'title', name: 'Elder', days: 365 },
   { id: 'pillar', kind: 'title', name: 'Pillar of the Faith', days: 730 },
-  // Colours for your title.
+  { id: 'cover', kind: 'title', name: 'Cover to Cover', readThroughs: 1 },
+  { id: 'twice', kind: 'title', name: 'Twice Through', readThroughs: 2 },
+  { id: 'scholar', kind: 'title', name: 'Scholar of the Word', readThroughs: 3 },
+  // Colours for your title. Each is a CSS variable with a light and a dark shade (style.css),
+  // so every colour stays readable in both modes.
   { id: 'plain', kind: 'color', name: 'Plain', days: 0, css: '' },
-  { id: 'bronze', kind: 'color', name: 'Bronze', days: 30, css: '#b07a3c' },
-  { id: 'silver', kind: 'color', name: 'Silver', days: 100, css: '#7f8a96' },
-  { id: 'gold', kind: 'color', name: 'Gold', days: 365, css: '#c9a227' },
-  { id: 'purple', kind: 'color', name: 'Royal purple', days: 730, css: '#7b4bb7' }
+  { id: 'olive', kind: 'color', name: 'Olive', days: 14, css: 'var(--title-olive)' },
+  { id: 'bronze', kind: 'color', name: 'Bronze', days: 30, css: 'var(--title-bronze)' },
+  { id: 'ocean', kind: 'color', name: 'Ocean', days: 60, css: 'var(--title-ocean)' },
+  { id: 'silver', kind: 'color', name: 'Silver', days: 100, css: 'var(--title-silver)' },
+  { id: 'crimson', kind: 'color', name: 'Crimson', days: 200, css: 'var(--title-crimson)' },
+  { id: 'gold', kind: 'color', name: 'Gold', days: 365, css: 'var(--title-gold)' },
+  { id: 'purple', kind: 'color', name: 'Royal purple', days: 730, css: 'var(--title-purple)' },
+  // Styles for your title: drawn by the .title-style-<id> classes in style.css.
+  { id: 'none', kind: 'style', name: 'Plain', days: 0 },
+  { id: 'underline', kind: 'style', name: 'Underline', days: 21 },
+  { id: 'highlight', kind: 'style', name: 'Highlight', days: 60 },
+  { id: 'glow', kind: 'style', name: 'Glow', days: 180 },
+  { id: 'frame', kind: 'style', name: 'Frame', days: 500 },
+  { id: 'gilded', kind: 'style', name: 'Gilded', readThroughs: 1 }
 ];
 
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -135,20 +153,28 @@ const Habits = {
 
   // ---------------------------------------------------------------- rewards
   isUnlocked(reward, state) {
-    if (reward.streak) return this.bestStreak(state) >= reward.streak;
+    if (reward.readThroughs) return this.readThroughCount(state) >= reward.readThroughs;
     return this.totalDays(state) >= (reward.days || 0);
+  },
+
+  // How many times the whole Bible has been read: earlier read-throughs (kept when you start
+  // again, see Storage.readAgain) plus this one if every chapter is ticked.
+  readThroughCount(state) {
+    const total = typeof TOTAL_CHAPTERS !== 'undefined' ? TOTAL_CHAPTERS : 1189;
+    const done = Object.values((state && state.progress) || {}).filter(Boolean).length;
+    return ((state && state.readThroughs) || []).length + (done >= total ? 1 : 0);
   },
   unlocked(state, kind) { return HABIT_REWARDS.filter(r => (!kind || r.kind === kind) && this.isUnlocked(r, state)); },
   // What it takes to unlock a reward, in words.
   requirement(reward) {
-    if (reward.streak) return `${reward.streak}-day streak`;
+    if (reward.readThroughs) return reward.readThroughs === 1 ? 'read the whole Bible' : `read the Bible ${reward.readThroughs} times`;
     return reward.days ? `${reward.days} day${reward.days === 1 ? '' : 's'}` : 'from the start';
   },
   // The next few rewards still to come, nearest first.
   upcoming(state, count) {
-    const total = this.totalDays(state), best = this.bestStreak(state);
-    return HABIT_REWARDS.filter(r => !this.isUnlocked(r, state))
-      .map(r => ({ reward: r, left: r.streak ? r.streak - best : r.days - total }))
+    const total = this.totalDays(state);
+    return HABIT_REWARDS.filter(r => !r.readThroughs && !this.isUnlocked(r, state))
+      .map(r => ({ reward: r, left: r.days - total }))
       .sort((a, b) => a.left - b.left)
       .slice(0, count || 3);
   },
@@ -178,12 +204,13 @@ const Habits = {
     this.ensure(state);
     const p = state.profile;
     const ok = (kind, id) => HABIT_REWARDS.find(r => r.kind === kind && r.id === id && this.isUnlocked(r, state));
-    const badge = ok('badge', p.badge), title = ok('title', p.title), color = ok('color', p.color);
+    const badge = ok('badge', p.badge), title = ok('title', p.title), color = ok('color', p.color), style = ok('style', p.style);
     return {
       name: (p.name || '').trim(),
       badge: badge ? badge.icon : '',
       title: title ? title.name : '',
       color: color ? color.css : '',
+      style: style && style.id !== 'none' ? style.id : '',
       showStreak: p.showStreak !== false,
       streak: this.streak(state)
     };

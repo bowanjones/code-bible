@@ -81,24 +81,36 @@ let toastTimer = null;
 function toast(message) {
   let el = $('appToast');
   if (!el) {
+    // Sits at the top of the screen, where it covers the header instead of the list you're
+    // using. Tap it to close it early.
     el = document.createElement('div');
     el.id = 'appToast';
-    el.style.cssText = 'position:fixed; left:50%; bottom:110px; transform:translateX(-50%); max-width:86%; ' +
-      'background:var(--ink); color:var(--parchment); padding:10px 16px; border-radius:10px; font-size:13px; ' +
-      'z-index:40000; box-shadow:0 8px 24px rgba(0,0,0,.25); text-align:center; display:none;';
+    el.className = 'app-toast';
+    el.setAttribute('role', 'status');
+    el.onclick = hideToast;
     document.body.appendChild(el);
   }
   el.textContent = message;
   el.style.display = 'block';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2600);
+  toastTimer = setTimeout(hideToast, Math.min(5000, 2200 + message.length * 25));
+}
+
+// Hides the message, then shows the next one waiting, if any.
+const toastQueue = [];
+function hideToast() {
+  clearTimeout(toastTimer);
+  const el = $('appToast');
+  if (el) el.style.display = 'none';
+  if (toastQueue.length) toastTimer = setTimeout(() => toast(toastQueue.shift()), 250);
 }
 
 // For news nobody asked for (a reward unlocked): waits until any message the reader is
-// reading has gone, so it never covers the answer to something they just did.
-function toastWhenFree(message, tries = 0) {
+// reading has gone, so it never covers the answer to something they just did. Several wait
+// in line and show one after another.
+function toastWhenFree(message) {
   const el = $('appToast');
-  if (el && el.style.display === 'block' && tries < 10) { setTimeout(() => toastWhenFree(message, tries + 1), 700); return; }
+  if ((el && el.style.display === 'block') || toastQueue.length) { if (!toastQueue.includes(message)) toastQueue.push(message); return; }
   toast(message);
 }
 
@@ -240,7 +252,10 @@ function applyTheme(theme) {
   Storage.state.theme = theme;
   Storage.save();
   const label = theme === 'dark' ? 'Light mode' : 'Dark mode';
-  if ($('themeToggleSettings')) $('themeToggleSettings').textContent = label;
+  document.querySelectorAll('#themeToggleSettings, .aa-theme').forEach(t => {
+    t.classList.toggle('on', theme === 'dark');
+    t.setAttribute('aria-checked', theme === 'dark' ? 'true' : 'false');
+  });
   if ($('themeToggle')) { $('themeToggle').title = label; $('themeToggle').setAttribute('aria-label', label); }
 }
 
@@ -248,15 +263,77 @@ function toggleTheme() {
   applyTheme(Storage.state.theme === 'dark' ? 'light' : 'dark');
 }
 
+// Reading text sizes, smallest to largest. The CSS sets --reading-font-size for each.
+const TEXT_SIZES = [
+  { id: 'small', label: 'Small', px: 14 },
+  { id: 'medium', label: 'Medium', px: 16 },
+  { id: 'large', label: 'Large', px: 19 },
+  { id: 'xl', label: 'Extra large', px: 22 },
+  { id: 'xxl', label: 'Largest', px: 26 }
+];
+
+// A row of "A"s, each drawn at a bigger size, used in Settings and on the Aa menu.
+function textSizeButtonsHtml() {
+  return TEXT_SIZES.map((t, i) => `<button class="seg-btn" type="button" data-size="${t.id}" aria-label="${t.label} text" title="${t.label}"><span style="font-size:${12 + i * 3}px">A</span></button>`).join('');
+}
+
 function applyTextSize(size) {
-  document.body.classList.remove('text-small', 'text-large');
-  if (size === 'small') document.body.classList.add('text-small');
-  if (size === 'large') document.body.classList.add('text-large');
+  if (!TEXT_SIZES.some(t => t.id === size)) size = 'medium';
+  TEXT_SIZES.forEach(t => document.body.classList.remove('text-' + t.id));
+  if (size !== 'medium') document.body.classList.add('text-' + size);
   Storage.state.textSize = size;
   Storage.save();
-  document.querySelectorAll('#textSizeTabs .seg-btn').forEach(b => {
+  document.querySelectorAll('#textSizeTabs .seg-btn, .aa-sizes .seg-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.size === size);
+    b.setAttribute('aria-pressed', b.dataset.size === size ? 'true' : 'false');
   });
+}
+
+function stepTextSize(dir) {
+  const i = TEXT_SIZES.findIndex(t => t.id === (Storage.state.textSize || 'medium'));
+  applyTextSize(TEXT_SIZES[Math.max(0, Math.min(TEXT_SIZES.length - 1, i + dir))].id);
+}
+
+// Reading only: on the reading screens, hides the header, the bottom bar, the tabs and the
+// side-by-side switch, so it's just the words. The Aa button stays to turn it off.
+function applyFocusMode(on) {
+  Storage.state.focusMode = !!on;
+  Storage.save();
+  document.body.classList.toggle('focus-read', !!on);
+  document.querySelectorAll('#focusModeSetting, .aa-focus').forEach(t => {
+    t.classList.toggle('on', !!on);
+    t.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+}
+
+// The Aa menu on each reading screen: text size, light or dark, and reading only.
+function toggleAaMenu(btn) {
+  const open = document.querySelector('.aa-menu');
+  if (open) { open.remove(); if (open.dataset.for === btn.id) return; }
+  const menu = document.createElement('div');
+  menu.className = 'aa-menu';
+  menu.dataset.for = btn.id;
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-label', 'Reading settings');
+  menu.innerHTML = `
+    <p class="aa-label">Text size</p>
+    <div class="segmented text-size-seg aa-sizes">${textSizeButtonsHtml()}</div>
+    <div class="aa-row"><span>Dark mode</span><button class="toggle aa-theme" type="button" role="switch" aria-label="Dark mode"></button></div>
+    <div class="aa-row"><span>Reading only</span><button class="toggle aa-focus" type="button" role="switch" aria-label="Reading only"></button></div>`;
+  btn.insertAdjacentElement('afterend', menu);
+  menu.querySelectorAll('[data-size]').forEach(b => { b.onclick = () => applyTextSize(b.dataset.size); });
+  menu.querySelector('.aa-theme').onclick = toggleTheme;
+  menu.querySelector('.aa-focus').onclick = () => applyFocusMode(!Storage.state.focusMode);
+  applyTextSize(Storage.state.textSize || 'medium');
+  applyTheme(Storage.state.theme || 'light');
+  applyFocusMode(!!Storage.state.focusMode);
+  setTimeout(() => {
+    const away = e => {
+      if (!menu.isConnected) { document.removeEventListener('click', away, true); return; }
+      if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { menu.remove(); document.removeEventListener('click', away, true); }
+    };
+    document.addEventListener('click', away, true);
+  }, 0);
 }
 
 // ---------- Bible version ----------
@@ -453,11 +530,39 @@ function progressRing(fraction, size, label) {
       ${f >= 1 ? '<path class="ring-tick" d="M11.5 18.5l4.2 4.2 8.8-9.2"/>' : ''}</svg></span>`;
 }
 
+// The Continue button on the Bible tab: the chapter you last opened, or, if you've since marked
+// it read, the chapter after it. Nothing until you've opened a chapter.
+function continueTarget() {
+  const last = Storage.state.lastOpened;
+  if (!last || !last.book || chapterCount(last.book) < 1) return null;
+  if (!Storage.state.progress[Storage.key(last.book, last.chapter)]) return { book: last.book, chapter: last.chapter, next: false };
+  let bi = BOOKS.findIndex(b => b[0] === last.book), ch = last.chapter + 1;
+  if (ch > BOOKS[bi][1]) { bi++; ch = 1; }
+  if (bi >= BOOKS.length) return null;
+  return { book: BOOKS[bi][0], chapter: ch, next: true };
+}
+
 function renderLibrary(filter) {
   const doneKeys = Object.keys(Storage.state.progress).filter(k => Storage.state.progress[k]);
   const list = $('bookList');
   const q = (filter || '').trim().toLowerCase();
   list.innerHTML = '';
+
+  if (!q) {
+    const cont = continueTarget();
+    if (cont) {
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'continue-card';
+      c.innerHTML = `<span class="continue-label">${cont.next ? 'Up next' : 'Continue reading'}</span>
+        <span class="continue-ref serif">${escapeText(cont.book)} ${cont.chapter}</span><span class="continue-arrow" aria-hidden="true">&rsaquo;</span>`;
+      c.onclick = () => goToChapterTab(cont.book, cont.chapter, 'scripture');
+      list.appendChild(c);
+    }
+    const again = document.createElement('div');
+    renderReadAgain(again);
+    if (again.innerHTML && doneKeys.length >= TOTAL_CHAPTERS) list.appendChild(again);
+  }
 
   const header = document.createElement('div');
   header.innerHTML = `
@@ -498,12 +603,63 @@ function renderLibrary(filter) {
     row.onclick = () => openBook(book);
     list.appendChild(row);
   });
-  if (!shown) {
-    const p = document.createElement('p');
-    p.className = 'hint';
-    p.textContent = 'No books match that search.';
-    list.appendChild(p);
+  // A reference ("John 3:16", "ps 23") goes straight there; anything else also searches
+  // every verse (search.js), a moment after you stop typing.
+  if (q) {
+    const ref = parseReference(filter);
+    if (ref) {
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'continue-card go-to-ref';
+      go.innerHTML = `<span class="continue-label">Go to</span><span class="continue-ref serif">${escapeText(ref.book)} ${ref.chapter}${ref.verse ? ':' + ref.verse : ''}</span><span class="continue-arrow" aria-hidden="true">&rsaquo;</span>`;
+      go.onclick = () => openVerse(ref.book, ref.chapter, ref.verse);
+      list.insertBefore(go, list.firstChild);
+    }
+    const results = document.createElement('div');
+    results.id = 'verseResults';
+    if (shown) {
+      const h = document.createElement('p');
+      h.className = 'book-group-heading verses-heading';
+      h.textContent = 'Verses';
+      list.appendChild(h);
+    }
+    list.appendChild(results);
+    clearTimeout(renderLibrary._t);
+    if (typeof BibleSearch !== 'undefined' && searchNormalize(filter).length >= 3 && !ref) {
+      results.innerHTML = '<p class="search-head">Searching every verse\u2026</p>';
+      renderLibrary._t = setTimeout(() => BibleSearch.render(results, filter), BibleSearch.ready() ? 150 : 450);
+    } else if (!shown && !ref) {
+      results.innerHTML = '<p class="hint">Type a little more to search every verse.</p>';
+    }
   }
+}
+
+// "John 3:16", "1 cor 13", "Ps 23:1", "song of songs 2" -> { book, chapter, verse }, or null.
+function parseReference(text) {
+  const m = String(text || '').trim().toLowerCase().replace(/\s+/g, ' ').match(/^((?:[1-3] ?)?[a-z][a-z .]*?)\.? (\d{1,3})(?:[:.](\d{1,3}))?$/);
+  if (!m) return null;
+  const name = m[1].replace(/\./g, '').replace(/^([1-3]) ?/, '$1 ').replace(/^song of songs$/, 'song of solomon');
+  const book = BOOKS.find(([b]) => b.toLowerCase() === name) || (name.replace(/^[1-3] /, '').length >= 2 && BOOKS.find(([b]) => b.toLowerCase().startsWith(name)));
+  if (!book) return null;
+  const chapter = Number(m[2]);
+  if (chapter < 1 || chapter > book[1]) return null;
+  const verse = m[3] ? Number(m[3]) : null;
+  if (verse && typeof verseCount === 'function' && verse > verseCount(book[0], chapter)) return null;
+  return { book: book[0], chapter, verse };
+}
+
+// Opens a chapter scrolled to a verse, which flashes so you can find it (search results,
+// cross-references, "Go to John 3:16"). notes.js calls takeVerseFocus once the text is drawn.
+let pendingVerseFocus = null;
+function openVerse(book, chapter, verse) {
+  pendingVerseFocus = verse ? { book, chapter, verse } : null;
+  goToChapterTab(book, chapter, 'scripture');
+}
+function takeVerseFocus(book, chapter) {
+  const p = pendingVerseFocus;
+  if (!p || p.book !== book || p.chapter !== chapter) return null;
+  pendingVerseFocus = null;
+  return p.verse;
 }
 
 function openBook(book) {
@@ -550,6 +706,7 @@ function goToChapterTab(book, chapter, tab, beat) {
   nav.detailBack = beat ? () => goBackToStoryList(beat) : null;
   activeStoryBeat = beat || null;
   setActiveNav(beat ? 'story' : 'bible');
+  if (!beat) { Storage.state.lastOpened = { book, chapter, at: Date.now() }; Storage.save(); }
 
   $('detailTitle').textContent = `${book} ${chapter}`;
   $('backLabel').textContent = beat ? 'Story' : book;
@@ -962,6 +1119,8 @@ function renderSettings() {
   renderGoalSettings();
   if (typeof renderReminderSettings === 'function') renderReminderSettings();
   renderProfileSettings();
+  renderResetSettings();
+  applyFocusMode(!!Storage.state.focusMode);
   if (typeof Offline !== 'undefined') Offline.renderSettings();
 }
 
@@ -974,6 +1133,7 @@ function openSettingsSection(id) {
 
 const PATH_HINTS = {
   canonical: 'Genesis to Revelation, the order the books appear in the Bible.',
+  custom: 'Your own order: tap Change to rearrange the books, or start from a section such as the Gospels.',
   chronological: 'The order the events happened, not the order the books were written: Job (set in the time of the patriarchs) after Genesis, the psalms alongside David, the prophets alongside the kings they spoke to, and Paul\u2019s letters alongside Acts. It goes book by book, so a few books overlap.'
 };
 const GAMES_HINTS = {
@@ -1031,7 +1191,7 @@ function renderProfileSettings() {
   const st = Storage.state;
   const d = Habits.display(st);
   const total = Habits.totalDays(st), best = Habits.bestStreak(st), streak = Habits.streak(st);
-  $('profileSummary').textContent = `You\u2019ve opened Code Bible on ${total} day${total === 1 ? '' : 's'}. Current streak: ${streak} day${streak === 1 ? '' : 's'}; best: ${best}. Rewards unlock as your days add up, and stay unlocked.`;
+  $('profileSummary').textContent = `You\u2019ve opened Code Bible on ${total} day${total === 1 ? '' : 's'}. Current streak: ${streak} day${streak === 1 ? '' : 's'}; best: ${best}. Rewards unlock as your total days add up (they don\u2019t need a streak), and stay unlocked. A few more are for reading the whole Bible.`;
   const name = $('profileName');
   name.value = (st.profile && st.profile.name) || '';
   name.onchange = () => { Storage.setProfile({ name: name.value.trim().slice(0, 30) }); renderProfileSettings(); };
@@ -1043,10 +1203,10 @@ function renderProfileSettings() {
     const el = $(id);
     el.innerHTML = '';
     const chosen = (st.profile || {})[field];
-    if (kind !== 'color') el.appendChild(rewardChip({ id: '', name: 'None' }, true, !chosen, () => { Storage.setProfile({ [field]: '' }); renderProfileSettings(); }, render));
+    if (kind === 'badge' || kind === 'title') el.appendChild(rewardChip({ id: '', name: 'None' }, true, !chosen, () => { Storage.setProfile({ [field]: '' }); renderProfileSettings(); }, render));
     Habits.REWARDS.filter(r => r.kind === kind).forEach(r => {
       const open = Habits.isUnlocked(r, st);
-      const active = chosen ? chosen === r.id : (kind === 'color' && r.id === 'plain');
+      const active = chosen ? chosen === r.id : ((kind === 'color' && r.id === 'plain') || (kind === 'style' && r.id === 'none'));
       el.appendChild(rewardChip(r, open, active, () => {
         if (!open) { toast(`${r.name} unlocks at ${Habits.requirement(r)}.`); return; }
         Storage.setProfile({ [field]: r.id });
@@ -1057,10 +1217,12 @@ function renderProfileSettings() {
   grid('badgeGrid', 'badge', 'badge', r => (r.icon ? `<span class="reward-icon">${r.icon}</span>` : '') + `<span>${escapeText(r.name)}</span>`);
   grid('titleGrid', 'title', 'title', r => `<span>${escapeText(r.name)}</span>`);
   grid('colorGrid', 'color', 'color', r => `<span class="reward-swatch" style="background:${r.css || 'var(--ink)'}"></span><span>${escapeText(r.name)}</span>`);
+  // Each style is previewed in your current title colour.
+  grid('styleGrid', 'style', 'style', r => `<span class="profile-title title-style-${r.id}"${d.color ? ` style="color:${d.color}"` : ''}>${escapeText(r.name)}</span>`);
   const next = Habits.upcoming(st, 3);
   $('profileNext').textContent = next.length
-    ? 'Coming up: ' + next.map(n => `${n.reward.icon ? n.reward.icon + ' ' : ''}${n.reward.name} (${n.left} more ${n.reward.streak ? 'days in a row' : 'day' + (n.left === 1 ? '' : 's')})`).join(', ') + '.'
-    : 'You\u2019ve unlocked every reward. Amazing.';
+    ? 'Coming up: ' + next.map(n => `${n.reward.icon ? n.reward.icon + ' ' : ''}${n.reward.name} (${n.left} more day${n.left === 1 ? '' : 's'})`).join(', ') + '.'
+    : 'You\u2019ve unlocked every reward for days. Amazing.';
 }
 
 function rewardChip(reward, open, active, onClick, render) {
@@ -1125,6 +1287,57 @@ function importDataFromFile(file) {
   };
   reader.onerror = () => { $('dataStatus').textContent = 'Import failed: couldn\u2019t read that file.'; };
   reader.readAsText(file);
+}
+
+// Settings > Start over: a checkbox for each part (RESET_PARTS in storage.js), and the
+// "read it again" card once every chapter is ticked.
+function renderResetSettings() {
+  const box = $('resetOptions');
+  if (!box) return;
+  box.innerHTML = Object.entries(RESET_PARTS).map(([id, p]) =>
+    `<label class="check-row"><input type="checkbox" data-reset="${id}"> <span>${escapeText(p.label)}</span></label>`).join('');
+  const btn = $('resetSelectedBtn');
+  const sync = () => { btn.disabled = !box.querySelector('input:checked'); };
+  box.querySelectorAll('input').forEach(i => { i.onchange = sync; });
+  sync();
+  renderReadAgain($('readAgainCard'));
+}
+
+function resetSelectedParts() {
+  const parts = [...document.querySelectorAll('#resetOptions input:checked')].map(i => i.dataset.reset);
+  if (!parts.length) return;
+  const names = parts.map(p => RESET_PARTS[p].label.toLowerCase());
+  const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+  if (!confirm(`Clear your ${list}? Everything else stays. This can\u2019t be undone.`)) return;
+  Storage.resetParts(parts);
+  toast(`Cleared: ${list}.`);
+  renderResetSettings();
+}
+
+// Shown in Settings and at the top of the Bible tab once every chapter is ticked.
+function renderReadAgain(el) {
+  if (!el) return;
+  const done = Object.values(Storage.state.progress || {}).filter(Boolean).length;
+  const count = Habits.readThroughCount(Storage.state);
+  const past = (Storage.state.readThroughs || []).length;
+  if (done < TOTAL_CHAPTERS) {
+    el.innerHTML = past ? `<p class="hint" style="margin-top:0;">Read-through ${past + 1}: ${done} of ${TOTAL_CHAPTERS} chapters. You\u2019ve read the whole Bible ${past === 1 ? 'once' : past + ' times'} before.</p>` : '';
+    return;
+  }
+  const nth = ['', 'second', 'third', 'fourth', 'fifth'][count] || `${count + 1}th`;
+  el.innerHTML = `<div class="read-again-card">
+      <div class="read-again-icon">\u{1F4DC}</div>
+      <div><strong>You\u2019ve read the whole Bible${count > 1 ? ` ${count} times` : ''}!</strong>
+      <p>Start your ${nth} read-through: your chapter ticks clear so you can read it fresh, and the finished one is kept. Your rewards, notes, streak and Story stay, and there are new rewards for each time through.</p>
+      <button class="primary-btn read-again-btn" type="button">Read it again</button></div></div>`;
+  el.querySelector('.read-again-btn').onclick = () => {
+    if (!confirm(`Start your ${nth} read-through? Your chapter ticks will clear; everything else stays.`)) return;
+    if (Storage.readAgain()) {
+      toast(`Read-through ${count + 1} has begun. Genesis 1 is waiting.`);
+      renderResetSettings();
+      if (nav.tab === 'bible') renderLibrary();
+    }
+  };
 }
 
 async function resetAllProgress() {
@@ -1195,13 +1408,26 @@ function onShareChapterChosen() {
   list.innerHTML = '<p class="hint">Loading&hellip;</p>';
   Bible.fetchChapter(book, chapter).then(data => {
     list.innerHTML = '';
+    // "Select all" so the whole chapter (or most of it) doesn't take a tap per verse.
+    const all = document.createElement('label');
+    all.className = 'share-verse-item share-verse-all';
+    all.innerHTML = `<input type="checkbox" id="shareVerseAll"><span class="sv-text"><strong>Select all</strong> (${data.verses.length} verses)</span>`;
+    list.appendChild(all);
+    const boxes = () => [...list.querySelectorAll('input[value]')];
+    const sync = () => {
+      const n = boxes().filter(b => b.checked).length;
+      $('shareVerseBtn').disabled = !n;
+      $('shareVerseBtn').textContent = n ? `Share ${n} verse${n === 1 ? '' : 's'}` : 'Share selected verses';
+      const allBox = $('shareVerseAll');
+      allBox.checked = n === boxes().length;
+      allBox.indeterminate = n > 0 && n < boxes().length;
+    };
+    all.querySelector('input').onchange = e => { boxes().forEach(b => { b.checked = e.target.checked; }); sync(); };
     data.verses.forEach(v => {
       const label = document.createElement('label');
       label.className = 'share-verse-item';
       label.innerHTML = `<input type="checkbox" value="${v.verse}"><span class="sv-num">${v.verse}</span><span class="sv-text">${escapeText(v.text.trim())}</span>`;
-      label.querySelector('input').onchange = () => {
-        $('shareVerseBtn').disabled = !list.querySelector('input:checked');
-      };
+      label.querySelector('input').onchange = sync;
       list.appendChild(label);
     });
   }).catch(() => {
@@ -1212,7 +1438,7 @@ function onShareChapterChosen() {
 async function shareSelectedVerses() {
   const book = $('shareVerseBook').value;
   const chapter = parseInt($('shareVerseChapter').value, 10);
-  const checked = Array.from($('shareVerseList').querySelectorAll('input:checked')).map(i => parseInt(i.value, 10));
+  const checked = Array.from($('shareVerseList').querySelectorAll('input[value]:checked')).map(i => parseInt(i.value, 10));
   if (!book || !chapter || !checked.length) return;
   const data = await Bible.fetchChapter(book, chapter);
   const wanted = new Set(checked);
@@ -1274,8 +1500,10 @@ function init() {
   Storage.onBookFinished = book => setTimeout(() => Celebrate.book(book), 350);
   const invited = typeof PlansUI !== 'undefined' && PlansUI.takeInviteFromUrl();
   dailyCheckIn();
+  $('textSizeTabs').innerHTML = textSizeButtonsHtml();
   applyTheme(Storage.state.theme || 'light');
   applyTextSize(Storage.state.textSize || 'medium');
+  applyFocusMode(!!Storage.state.focusMode);
 
   // Optional account + cloud backup (cloud.js). Everything keeps working
   // locally if this is unavailable or nobody signs in.
@@ -1293,6 +1521,8 @@ function init() {
   // theme toggles
   $('themeToggle').onclick = toggleTheme;
   $('themeToggleSettings').onclick = toggleTheme;
+  $('focusModeSetting').onclick = () => applyFocusMode(!Storage.state.focusMode);
+  document.querySelectorAll('.reader-aa').forEach(b => { b.onclick = e => { e.stopPropagation(); toggleAaMenu(b); }; });
 
   if (typeof Offline !== 'undefined') Offline.init();
   ReadingTimer.start();
@@ -1350,6 +1580,9 @@ function init() {
   document.querySelectorAll('#hubTabs .seg-btn').forEach(b => {
     b.onclick = () => { nav.hubTab = b.dataset.hubtab; renderHub(); };
   });
+  document.querySelectorAll('[data-goto-hubtab]').forEach(b => {
+    b.onclick = () => { nav.hubTab = b.dataset.gotoHubtab; renderHub(); };
+  });
   document.querySelectorAll('[data-hubsort]').forEach(b => {
     b.onclick = () => { hubSort = b.dataset.hubsort; renderHubNotes(); };
   });
@@ -1369,6 +1602,7 @@ function init() {
     e.target.value = '';
   };
   $('resetProgressBtn').onclick = resetAllProgress;
+  $('resetSelectedBtn').onclick = resetSelectedParts;
 
   // Friends
   $('inviteFriendBtn').onclick = async () => {

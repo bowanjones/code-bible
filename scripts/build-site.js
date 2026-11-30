@@ -24,6 +24,7 @@ const { buildCatalog, catalogSource } = require('./lib/arcs');
 const ROOT = path.resolve(__dirname, '..');
 const FILES = ['index.html', 'manifest.json', 'sw.js'];
 const DIRS = ['css', 'js', 'icons'];
+const OPTIONAL_DIRS = ['data'];   // data/cross-refs: built by scripts/build-cross-refs.js, if you've run it
 const SKIP_NAMES = new Set(['.DS_Store', 'Thumbs.db', '_stub-template.js']);
 
 function countFiles(dir) {
@@ -78,7 +79,7 @@ function build(opts = {}) {
     if (!fs.existsSync(path.join(ROOT, f))) throw new Error(`Required file missing: ${f}`);
     fs.copyFileSync(path.join(ROOT, f), path.join(out, f));
   });
-  DIRS.forEach(d => {
+  DIRS.concat(OPTIONAL_DIRS.filter(d => fs.existsSync(path.join(ROOT, d)))).forEach(d => {
     if (!fs.existsSync(path.join(ROOT, d))) throw new Error(`Required folder missing: ${d}`);
     fs.cpSync(path.join(ROOT, d), path.join(out, d), {
       recursive: true,

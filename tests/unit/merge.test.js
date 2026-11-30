@@ -151,3 +151,27 @@ test('merging never adds empty keys the cloud copy lacks (that would cause needl
   const m = mergeStates({ progress: {} }, { progress: { 'Genesis-1': true } });
   ['readOn', 'booksFinished', 'plans'].forEach(k => assert.equal(k in m, false, `${k} should not appear`));
 });
+
+test('after part of the data is cleared on one device, the other device cannot bring it back', () => {
+  const { mergeStates } = require('../../js/cloud.js');
+  const cleared = { progress: {}, readOn: {}, notes: { 'John-3': 'keep me' }, resets: { reading: 2000 } };
+  const stale = { progress: { 'John-3': true }, readOn: { 'John-3': '2026-11-01' }, notes: { 'John-1': 'mine too' } };
+  const out = mergeStates(stale, cleared);
+  assert.deepEqual(out.progress, {});
+  assert.deepEqual(out.readOn, {});
+  assert.equal(out.resets.reading, 2000);
+  assert.deepEqual(Object.keys(out.notes).sort(), ['John-1', 'John-3'], 'parts that were not reset still merge');
+  // Reading again after the reset on the other device: the later reset wins.
+  const later = { progress: { 'Ruth-1': true }, resets: { reading: 3000 } };
+  assert.deepEqual(mergeStates(later, cleared).progress, { 'Ruth-1': true });
+});
+
+test('finished read-throughs and your own book order merge sensibly, and are not added when neither side has them', () => {
+  const { mergeStates } = require('../../js/cloud.js');
+  const out = mergeStates({ readThroughs: [{ finished: '2026-01-01' }, { finished: '2026-11-01' }] }, { readThroughs: [{ finished: '2026-01-01' }] });
+  assert.equal(out.readThroughs.length, 2);
+  const order = mergeStates({ bookOrder: { books: ['Ruth'], updatedAt: 5 } }, { bookOrder: { books: ['John'], updatedAt: 9 } });
+  assert.deepEqual(order.bookOrder.books, ['John']);
+  const plain = mergeStates({ progress: {} }, { progress: {} });
+  assert.ok(!('readThroughs' in plain) && !('bookOrder' in plain) && !('resets' in plain));
+});

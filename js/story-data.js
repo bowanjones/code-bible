@@ -76,6 +76,17 @@ if (typeof BOOK_SECTIONS !== 'undefined') {
   });
 }
 
+// My order: the reader's own order of the books, arranged in Story > Reading order > My order
+// and saved in Storage.state.bookOrder ({ books, updatedAt }, synced like other settings).
+// Until they arrange it, it's Bible order. Books left out are added at the end, so none is lost.
+Object.defineProperty(STORY_PATHS, 'custom', {
+  enumerable: true,
+  get() {
+    const saved = typeof Storage !== 'undefined' && Storage.state && Storage.state.bookOrder && Storage.state.bookOrder.books;
+    return { label: 'My order', custom: true, books: Array.isArray(saved) && saved.length ? saved.slice() : null };
+  }
+});
+
 // "Games in Story" choices.
 const STORY_GAME_MODES = {
   all: 'Every reading',

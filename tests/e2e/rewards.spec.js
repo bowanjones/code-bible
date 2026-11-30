@@ -109,6 +109,9 @@ test('reminders: pick how often, what time and how long, then add it to a calend
   await box.locator('[data-minutes="30"]').click();
   await expect(box.locator('#reminderSummary')).toHaveText('Every Sunday at 8:30 PM, 30 minutes');
   expect(await page.evaluate(() => Storage.state.reminder.freq)).toBe('weekly');
+  await expect(box.locator('#reminderGoogleBtn')).toBeHidden();       // one button until you choose
+  await box.locator('#reminderAddBtn').click();
+  await expect(box.locator('#reminderGoogleBtn')).toBeVisible();
   const href = await box.locator('#reminderGoogleBtn').getAttribute('href');
   expect(new URL(href).searchParams.get('recur')).toBe('RRULE:FREQ=WEEKLY;BYDAY=SU');
   const [download] = await Promise.all([page.waitForEvent('download'), box.locator('#reminderIcsBtn').click()]);

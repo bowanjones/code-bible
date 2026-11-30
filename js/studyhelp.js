@@ -4,6 +4,7 @@
 //   1. Look it up: links that open Google, Bible Hub, Blue Letter Bible, Bible Gateway,
 //      Wikipedia and video searches for the passage you are on, plus a search box.
 //      These cost nothing and need no account.
+//      Above them, "See also": cross-references for the selected verses (crossrefs.js).
 //   2. Ask a question (optional): an AI study helper. It stays hidden until the server
 //      function is set up (docs/AI_SETUP.md) and needs the reader to be signed in.
 //
@@ -119,6 +120,8 @@ const StudyHelp = (() => {
       <h2 class="serif" style="margin:0 0 8px; font-size:20px;" id="studyRef">${esc(ref)}</h2>
       ${passage ? `<blockquote class="study-quote">${esc(passage)}</blockquote>` : '<p class="hint" style="margin-top:0;">Tip: select verses first to look up just those.</p>'}
 
+      <div id="studyXrefs" class="study-xrefs"></div>
+
       <h3 class="study-h">Look it up <span class="hint" style="font-weight:400;">(opens in a new tab)</span></h3>
       <div class="study-links" id="studyLinks">
         ${links(ctx).map(l => `<a class="study-link" data-link="${l.id}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(l.label)}</strong><span>${esc(l.hint)}</span></a>`).join('')}
@@ -140,6 +143,12 @@ const StudyHelp = (() => {
     input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search(); } };
 
     if (askOn) renderAsk();
+    if (typeof CrossRefs !== 'undefined') {
+      CrossRefs.render(el('studyXrefs'), ctx, (book, chapter, verse) => {
+        close();
+        if (typeof openVerse === 'function') openVerse(book, chapter, verse);
+      });
+    }
   }
 
   function renderAsk() {

@@ -69,6 +69,13 @@ const VerseNotes = {
             </div>
           </div>`;
         this.bindVerses(container);
+        const focus = typeof takeVerseFocus === 'function' ? takeVerseFocus(book, chapter) : null;
+        const target = focus && container.querySelector(`.verse[data-verse="${focus}"]`);
+        if (target) {
+          target.classList.add('verse-flash');
+          setTimeout(() => target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+          setTimeout(() => target.classList.remove('verse-flash'), 2600);
+        }
       })
       .catch(() => {
         const query = encodeURIComponent(`${book} ${chapter}`);

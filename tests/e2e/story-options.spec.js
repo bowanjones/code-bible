@@ -108,19 +108,31 @@ test('Library free play draws on what has been read', async ({ page }) => {
   await expect(page.locator('.unscramble-bank')).toBeAttached();
 });
 
-test('the Story can start from a section, and the books show under their section headings', async ({ page }) => {
+test('My order: arrange the books yourself, starting from a section or moving books one at a time', async ({ page }) => {
   await startApp(page);
-  await page.click('#storyPathTabs [data-path="sections"]');
-  await expect(page.locator('#storyPathTabsSections .chip')).toHaveCount(10);
-  await page.click('#storyPathTabsSections [data-path="from-gospels"]');
-  expect(await page.evaluate(() => StoryEngine.pathId())).toBe('from-gospels');
-  expect(await page.evaluate(() => StoryEngine.pathBooks().slice(0, 5))).toEqual(['Matthew', 'Mark', 'Luke', 'John', 'Acts']);
-  await expect(page.locator('#storyUpNext')).toContainText('Matthew');
+  await page.click('#storyPathTabs [data-path="custom"]');
+  await expect(page.locator('#bookOrderList li')).toHaveCount(66);
+  await page.click('#bookOrderModal [data-start="from-gospels"]');
+  await expect(page.locator('#bookOrderList li').first()).toContainText('Matthew');
+  await page.click('#bookOrderList li[data-book="Mark"] [data-move="-1"]');          // Mark before Matthew
+  await page.click('#bookOrderSave');
+  expect(await page.evaluate(() => StoryEngine.pathId())).toBe('custom');
+  expect(await page.evaluate(() => StoryEngine.pathBooks().slice(0, 3))).toEqual(['Mark', 'Matthew', 'Luke']);
+  await expect(page.locator('#storyUpNext')).toContainText('Mark');
   await expect(page.locator('#storyBookList .book-group-heading').first()).toHaveText('The Gospels');
-  await expect(page.locator('#storyPathTabs [data-path="sections"]')).toHaveClass(/active/);
+  await expect(page.locator('#storyPathTabs [data-path="custom"]')).toHaveClass(/active/);
+  await page.reload();
+  expect(await page.evaluate(() => StoryEngine.pathBooks()[0])).toBe('Mark');
   await tab(page, 'settings');
-  await expect(page.locator('#settingsPathTabsSections [data-path="from-gospels"]')).toHaveClass(/active/);
-  await expect(page.locator('#settingsPathHint')).toContainText('Starts with The Gospels');
+  await expect(page.locator('#settingsPathTabs [data-path="custom"]')).toHaveClass(/active/);
+  await expect(page.locator('#settingsPathTabsSections')).toContainText('Starts with Mark, Matthew, Luke');
+});
+
+test('an older "start from a section" choice still works and shows as My order', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('bible-companion-v1', JSON.stringify({ storyPath: 'from-gospels', versionChosen: true })));
+  await startApp(page);
+  expect(await page.evaluate(() => StoryEngine.pathBooks()[0])).toBe('Matthew');
+  await expect(page.locator('#storyPathTabs [data-path="custom"]')).toHaveClass(/active/);
 });
 
 test('the Bible tab groups books by section, and the search finds a whole section', async ({ page }) => {
@@ -128,7 +140,7 @@ test('the Bible tab groups books by section, and the search finds a whole sectio
   await tab(page, 'bible');
   await expect(page.locator('#bookList .book-group-heading')).toHaveCount(10);
   await page.fill('#bookSearch', 'minor prophets');
-  await expect(page.locator('#bookList .book-group-heading')).toHaveText(['Minor Prophets']);
+  await expect(page.locator('#bookList .book-group-heading:not(.verses-heading)')).toHaveText(['Minor Prophets']);
   await expect(page.locator('#bookList .row-title')).toHaveCount(12);
 });
 
