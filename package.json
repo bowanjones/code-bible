@@ -20,6 +20,6 @@
     "playwright:install": "playwright install chromium"
   },
   "devDependencies": {
-    "@playwright/test": "1.56.0"
+    "@playwright/test": "1.65.1"
   }
 }
