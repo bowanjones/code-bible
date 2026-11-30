@@ -1,0 +1,60 @@
+# Keeps the free Supabase project from being paused for inactivity.
+# Supabase pauses free projects that get too little database activity over 7
+# days, and its docs say a few requests per day is typically enough. This runs
+# once a day and makes three small read requests, spaced apart.
+#
+# Needs no secrets: the URL and publishable key are the same public values that
+# are already in js/cloud.js. Scheduled workflows only run from the repo's
+# DEFAULT branch (main), so this must be merged there to start working.
+#
+# If this fails, the log says why. The most common reason: the database tables
+# were never created. Run supabase/schema.sql once in the Supabase SQL Editor.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: '17 13 * * *'     # every day at 13:17 UTC
+  workflow_dispatch: {}        # lets you run it by hand from the Actions tab
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the keepalive table (3 requests)
+        env:
+          SUPABASE_URL: https://ewyndmpvqqhfnpwkucqf.supabase.co
+          SUPABASE_KEY: sb_publishable_kUHTAuOP4wW9yVQ3IyMP9w_B5V4nQWA
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /tmp/body -w '%{http_code}' --max-time 30 --retry 3 --retry-delay 5 \
+              -H "apikey: $SUPABASE_KEY" \
+              "$SUPABASE_URL/rest/v1/keepalive?select=id,note&limit=1" || true)
+            case "$code" in
+              200)
+                echo "Ping $i of 3 worked."
+                ;;
+              404)
+                echo "::error title=The keepalive table is missing::Open the Supabase SQL Editor and run supabase/schema.sql once. It creates the public.keepalive table this check reads. Supabase said: $(cat /tmp/body)"
+                exit 1
+                ;;
+              401|403)
+                echo "::error title=Supabase refused the key::The publishable key in this workflow no longer works. Copy the current one from Supabase (Project Settings, API Keys) into this file and into js/cloud.js. Supabase said: $(cat /tmp/body)"
+                exit 1
+                ;;
+              000)
+                echo "::error title=Could not reach Supabase::No answer from $SUPABASE_URL. The project may be paused: open the Supabase dashboard and restore it."
+                exit 1
+                ;;
+              *)
+                echo "::error title=Unexpected answer from Supabase (HTTP $code)::$(cat /tmp/body). If the project is paused, restore it from the Supabase dashboard."
+                exit 1
+                ;;
+            esac
+            # An if, not "[ ... ] && sleep": on the last pass that test is false, and a false test
+            # as the final command would make GitHub mark a perfectly good run as failed.
+            if [ "$i" -lt 3 ]; then sleep 30; fi
+          done
+          echo "Supabase answered all 3 pings."

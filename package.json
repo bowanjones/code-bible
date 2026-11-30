@@ -1,0 +1,25 @@
+{
+  "name": "code-bible",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Code Bible - a gamified Bible-reading PWA. Dev tooling only: the app itself has no build step and no runtime dependencies.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "serve": "node tests/serve.js",
+    "catalog": "node scripts/build-catalog.js",
+    "build": "node scripts/build-site.js",
+    "test:unit": "node scripts/build-catalog.js && node --test \"tests/unit/**/*.test.js\"",
+    "test:e2e": "node scripts/build-catalog.js && playwright test",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:smoke": "node scripts/build-catalog.js && playwright test --grep @smoke",
+    "test:fast": "npm run test:unit && npm run test:smoke",
+    "test:book": "node scripts/build-catalog.js && playwright test tests/e2e/arcs.spec.js --grep",
+    "icons": "node scripts/make-icons.js",
+    "playwright:install": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.0"
+  }
+}

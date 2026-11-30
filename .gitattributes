@@ -1,0 +1,7 @@
+# Keep line endings consistent between Windows and the Linux test machines on GitHub:
+# text files are stored with LF in git and checked out however your system prefers.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.zip binary
