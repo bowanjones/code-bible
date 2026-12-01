@@ -292,6 +292,7 @@ const Cloud = (typeof window === 'undefined') ? null : {
     if (!session) {
       this.session = null;
       this.profile = null;
+      if (typeof Shares !== 'undefined') Shares.reset();
       this._setStatus('signed-out');
       return;
     }
@@ -312,6 +313,7 @@ const Cloud = (typeof window === 'undefined') ? null : {
     this.message = null;
     await this._loadProfile();
     await this.sync();
+    if (typeof Shares !== 'undefined') Shares.refreshBadge();
   },
 
   // ---------- local sync bookkeeping ----------

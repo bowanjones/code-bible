@@ -63,22 +63,27 @@ GameRegistry.register({
     const cellValues = {}; // key -> single uppercase letter typed so far (or '')
     let cellInputs = {};   // key -> current <input> element (rebuilt each render)
     let selected = words.length ? 0 : -1;
-    let score = 0;
+    let score = 0, hintsUsed = 0;
 
     const wrap = document.createElement('div');
     const gridEl = document.createElement('div');
     gridEl.className = 'cw-grid';
-    gridEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    gridEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
     const clueListEl = document.createElement('div');
     clueListEl.className = 'cw-clues';
     const actionsEl = document.createElement('div');
     actionsEl.className = 'unscramble-actions';
     const hintBtn = document.createElement('button');
-    hintBtn.type = 'button'; hintBtn.className = 'secondary-btn'; hintBtn.textContent = 'Hint';
+    hintBtn.type = 'button'; hintBtn.className = 'secondary-btn'; hintBtn.textContent = '\u{1F4A1} Hint';
     actionsEl.appendChild(hintBtn);
     const msgEl = document.createElement('p');
     msgEl.className = 'hint';
 
+    const currentEl = document.createElement('div');
+    currentEl.className = 'cw-current';
+    currentEl.setAttribute('aria-live', 'polite');
+    wrap.className = 'cw-wrap';
+    wrap.appendChild(currentEl);
     wrap.appendChild(gridEl);
     wrap.appendChild(clueListEl);
     wrap.appendChild(actionsEl);
@@ -104,7 +109,15 @@ GameRegistry.register({
       return unsolvedOwner !== undefined ? unsolvedOwner : owners[0];
     }
 
+    // The clue number shown in the first square of each word.
+    const startNum = {};
+    words.forEach((w, wi) => { const k = wordCells[wi][0]; if (startNum[k] == null) startNum[k] = wi + 1; });
+
     function renderClues() {
+      const cur = words[selected];
+      currentEl.innerHTML = cur && !solved[selected]
+        ? `<span class="cw-clue-num">${selected + 1}${cur.dir === 'across' ? '\u2192' : '\u2193'}</span> ${cur.clue}`
+        : `<span class="cw-clue-num">\u2713</span> ${words.filter((w, i) => solved[i]).length} of ${words.length} solved`;
       clueListEl.innerHTML = '';
       words.forEach((w, wi) => {
         const row = document.createElement('button');
@@ -151,6 +164,12 @@ GameRegistry.register({
           input.oninput = () => handleInput(key, input);
           input.onkeydown = e => handleKeydown(key, e);
           input.onfocus = () => handleFocus(key);
+          if (startNum[key] != null) {
+            const num = document.createElement('span');
+            num.className = 'cw-num';
+            num.textContent = startNum[key];
+            cellDiv.appendChild(num);
+          }
           cellDiv.appendChild(input);
           gridEl.appendChild(cellDiv);
           cellInputs[key] = input;
@@ -206,6 +225,10 @@ GameRegistry.register({
       if (filled.join('') === word) {
         solved[wi] = true;
         score++;
+        setTimeout(() => wordCells[wi].forEach((k, n) => {
+          const el = cellInputs[k] && cellInputs[k].parentNode;
+          if (el) { el.style.animationDelay = n * 40 + 'ms'; el.classList.add('cw-pop'); }
+        }), 0);
         msgEl.textContent = 'Solved!';
         msgEl.style.color = 'var(--good)';
         const nextUnsolved = words.findIndex((w, i) => !solved[i]);
@@ -231,6 +254,7 @@ GameRegistry.register({
       }
       if (idx === -1) { msgEl.textContent = 'This one is already correct!'; return; }
       const key = wcells[idx];
+      hintsUsed++;
       cellValues[key] = word[idx];
       checkWord(selected);
       renderGrid();
@@ -241,28 +265,34 @@ GameRegistry.register({
       }
     };
 
+    // When every word is in, the finished grid stays on screen with the result card under it.
     function checkAllSolved() {
-      if (solved.every(Boolean)) {
-        setTimeout(() => {
-          wrap.innerHTML = `<div class="quiz-result">
-            <div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Crossword complete</div>
-            <div class="score">${score} / ${words.length}</div>
-          </div>`;
-          wrap.appendChild(ArcadeUtil.makeOverlayButton('Play again', () => {
+      if (!solved.every(Boolean)) return;
+      setTimeout(() => {
+        if (!wrap.isConnected || wrap.querySelector('.pk-end')) return;
+        const end = PuzzleKit.endCard({
+          id: 'crossword', score, total: words.length,
+          stars: hintsUsed === 0 ? 3 : hintsUsed <= 2 ? 2 : 1,
+          points: Math.max(10, words.length * 20 - hintsUsed * 5),
+          label: 'Crossword complete',
+          note: hintsUsed ? `${hintsUsed} hint${hintsUsed === 1 ? '' : 's'} used` : 'No hints needed!',
+          onAgain: () => {
             solved.forEach((_, i) => { solved[i] = false; });
             Object.keys(cellValues).forEach(k => delete cellValues[k]);
             selected = words.length ? 0 : -1;
-            score = 0;
-            wrap.innerHTML = '';
-            wrap.appendChild(gridEl);
-            wrap.appendChild(clueListEl);
-            wrap.appendChild(actionsEl);
-            wrap.appendChild(msgEl);
+            score = 0; hintsUsed = 0;
+            end.remove();
+            actionsEl.style.display = '';
+            msgEl.textContent = '';
             renderGrid();
             renderClues();
-          }));
-        }, 400);
-      }
+          }
+        });
+        actionsEl.style.display = 'none';
+        msgEl.textContent = '';
+        wrap.insertBefore(end, clueListEl);
+        end.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 400);
     }
 
     renderGrid();

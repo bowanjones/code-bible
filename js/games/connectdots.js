@@ -44,7 +44,7 @@ const CONNECT_DOTS_SHAPES = [
 GameRegistry.register({
   id: 'connectdots',
   title: 'Connect the Dots',
-  sub: 'Tap the dots in order, 1 to the end, to reveal the picture',
+  sub: 'Tap or trace through the dots in order, 1 to the end, to reveal the picture',
   mount(container) {
     const SIZE = 320;
     let shapeIndex = Math.floor(Math.random() * CONNECT_DOTS_SHAPES.length);
@@ -114,30 +114,63 @@ GameRegistry.register({
         const px = toPx(p);
         const fill = done ? good : inputBg;
         const stroke = done ? good : (num === next ? brass : line);
-        dotsSvg += `<g class="cd-dot" data-num="${num}" style="cursor:${done ? 'default' : 'pointer'};">
+        dotsSvg += `<g class="cd-dot${num === next ? ' cd-next' : ''}${done ? ' cd-done' : ''}" data-num="${num}" style="cursor:${done ? 'default' : 'pointer'};">
+          <circle cx="${px.x}" cy="${px.y}" r="17" fill="transparent" />
+          ${num === next ? `<circle class="cd-ring" cx="${px.x}" cy="${px.y}" r="10" fill="none" stroke="${brass}" stroke-width="2" />` : ''}
           <circle cx="${px.x}" cy="${px.y}" r="10" fill="${fill}" stroke="${stroke}" stroke-width="2" />
           ${done ? '' : `<text x="${px.x}" y="${px.y + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="${num === next ? brass : inkFaint}">${num}</text>`}
         </g>`;
       });
 
-      wrap.innerHTML = `<svg viewBox="0 0 ${SIZE} ${SIZE}" width="100%" style="max-width:340px; display:block; margin:0 auto;">
+      // Once finished, a closed picture fills in softly.
+      const finished = next > pts.length;
+      const fillSvg = finished && shape.closed
+        ? `<polygon class="cd-fill" points="${pts.map(p => { const q = toPx(p); return q.x + ',' + q.y; }).join(' ')}" fill="${good}" />`
+        : '';
+      wrap.className = 'cd-board' + (finished ? ' cd-finished' : '');
+      wrap.innerHTML = `<div class="cd-label">${finished ? shape.name : 'Picture ' + (shapeIndex + 1) + ' of ' + CONNECT_DOTS_SHAPES.length + ' \u2022 what will it be?'}</div>
+        <svg viewBox="0 0 ${SIZE} ${SIZE}" width="100%" style="max-width:360px; display:block; margin:0 auto;" aria-label="Dot ${Math.min(next, pts.length)} of ${pts.length}">
+        ${fillSvg}
         ${linesSvg}
         ${dotsSvg}
       </svg>`;
 
-      wrap.querySelectorAll('.cd-dot').forEach(g => {
-        const num = parseInt(g.dataset.num, 10);
-        g.onclick = () => handleTap(num);
-      });
 
       if (next > pts.length) {
         msgEl.innerHTML = `<strong style="color:var(--good);">${shape.name}!</strong><br>${shape.caption}`;
+        if (!nextBtn && typeof Celebrate !== 'undefined' && Celebrate.effect) { try { Celebrate.effect('stars'); } catch (e) { /* decorative */ } }
         showNextButton();
       } else {
         msgEl.textContent = `Find dot ${next} of ${pts.length}.`;
         removeNextButton();
       }
     }
+
+    // Drag through the dots too: sliding a finger or the mouse over the next dot connects it,
+    // so the picture can be traced in one go. Wrong dots are simply skipped while dragging.
+    let tracing = null;
+    const dotAt = (x, y) => {
+      const el = document.elementFromPoint(x, y);
+      const g = el && el.closest ? el.closest('.cd-dot') : null;
+      return g && wrap.contains(g) ? parseInt(g.dataset.num, 10) : null;
+    };
+    wrap.style.touchAction = 'none';
+    wrap.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      // A tap on a dot (pointer capture below sends the click to the picture, so taps are handled here).
+      const num = dotAt(e.clientX, e.clientY);
+      if (num) handleTap(num);
+      tracing = e.pointerId;
+      try { wrap.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+    });
+    wrap.addEventListener('pointermove', e => {
+      if (tracing !== e.pointerId) return;
+      const num = dotAt(e.clientX, e.clientY);
+      if (num && num === next) handleTap(num);
+    });
+    const stop = e => { if (tracing === e.pointerId) tracing = null; };
+    wrap.addEventListener('pointerup', stop);
+    wrap.addEventListener('pointercancel', stop);
 
     render();
     return { unmount() {} };

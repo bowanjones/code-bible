@@ -49,17 +49,20 @@ const test = base.test.extend({
 
 // ---- small UI helpers ----
 
-// Open the app and answer the one-time "choose a Bible version" prompt.
+// Open the app and skip the first-run welcome tutorial (tests/e2e/app.spec.js walks through it).
 async function startApp(page, { path = '/index.html', chooseVersion = true } = {}) {
   await page.goto(path);
-  if (chooseVersion) {
-    const modal = page.locator('#versionModal');
-    if (await modal.isVisible()) {
-      await page.locator('#versionModalGrid .version-btn').first().click();
-      await expect(modal).toBeHidden();
-    }
-  }
+  await page.waitForFunction(() => document.body.dataset.ready === '1');
+  if (chooseVersion) await skipTutorial(page);
   await expect(page.locator('.view.active')).toHaveCount(1);
+}
+
+async function skipTutorial(page) {
+  const tut = page.locator('.tutorial-overlay');
+  if (await tut.isVisible()) {
+    await tut.locator('[data-tut="skip"]').click();
+    await expect(tut).toHaveCount(0);
+  }
 }
 
 // page.evaluate that waits out a page reload (sign-out, import and reset all
@@ -91,4 +94,4 @@ const unlockEverything = page => page.evaluate(() => {
   Storage.save();
 });
 
-module.exports = { test, expect, startApp, tab, expectView, evalApp, evalSafe, unlockEverything };
+module.exports = { test, expect, startApp, tab, expectView, evalApp, evalSafe, unlockEverything, skipTutorial };

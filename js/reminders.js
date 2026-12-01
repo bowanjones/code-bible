@@ -11,6 +11,7 @@
 // The saved choice lives in Storage.state.reminder and syncs like the goal (last change wins).
 
 const REMINDER_FREQS = {
+  none: 'No reminders',
   daily: 'Every day',
   weekdays: 'Weekdays',
   days: 'Days I choose',
@@ -40,7 +41,7 @@ const Reminders = {
   // The repeat rule, in the calendar standard (RFC 5545).
   rrule(p) {
     const r = this.normalize(p);
-    if (r.freq === 'daily') return 'FREQ=DAILY';
+    if (r.freq === 'daily' || r.freq === 'none') return 'FREQ=DAILY';
     if (r.freq === 'weekdays') return 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
     if (r.freq === 'days') return 'FREQ=WEEKLY;BYDAY=' + r.days.map(d => WEEKDAY_CODES[d]).join(',');
     if (r.freq === 'weekly') return 'FREQ=WEEKLY;BYDAY=' + WEEKDAY_CODES[r.day];
@@ -50,6 +51,7 @@ const Reminders = {
   // In words: "Every day at 7:00 AM, 15 minutes".
   describe(p) {
     const r = this.normalize(p);
+    if (r.freq === 'none') return 'No reminders';
     const [h, m] = r.time.split(':').map(Number);
     const time = `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
     const when = r.freq === 'days' ? (r.days.length === 7 ? 'Every day' : 'Every ' + r.days.map(d => WEEKDAY_NAMES[d].slice(0, 3)).join(', '))
@@ -134,11 +136,13 @@ function renderReminderSettings() {
     Storage.state.reminder = Object.assign(Reminders.normalize(Storage.state.reminder), changes, { updatedAt: Date.now() });
     Storage.save();
     renderReminderSettings();
+    if (typeof renderGoalReminderChoice === 'function') renderGoalReminderChoice();
   };
   const chip = (label, active, attrs) => `<button type="button" class="chip${active ? ' active' : ''}" ${attrs}>${label}</button>`;
   box.innerHTML = `
     <p class="hint" style="margin:0 0 8px;">How often</p>
     <div class="section-chips reminder-freq">${Object.entries(REMINDER_FREQS).map(([k, v]) => chip(v, r.freq === k, `data-freq="${k}"`)).join('')}</div>
+    ${r.freq === 'none' ? `<p class="reminder-summary" id="reminderSummary">No reminders. Read whenever suits you, and pick a time here any time you’d like a nudge.</p>` : `
     ${r.freq === 'days' ? `<div class="section-chips reminder-days">${WEEKDAY_NAMES.map((n, i) => chip(n.slice(0, 3), r.days.includes(i), `data-day="${i}"`)).join('')}</div>` : ''}
     ${r.freq === 'weekly' ? `<div class="section-chips reminder-weekday">${WEEKDAY_NAMES.map((n, i) => chip(n.slice(0, 3), r.day === i, `data-weekday="${i}"`)).join('')}</div>` : ''}
     ${r.freq === 'monthly' ? `<label class="reminder-row">Day of the month <select id="reminderDate">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}"${r.date === i + 1 ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></label>` : ''}
@@ -153,10 +157,11 @@ function renderReminderSettings() {
         <button type="button" class="secondary-btn" id="reminderIcsBtn">Apple Calendar <small>(iPhone, iPad, Mac) or Outlook</small></button>
         <a class="secondary-btn" id="reminderGoogleBtn" target="_blank" rel="noopener" href="${escapeText(Reminders.googleUrl(r, { url: appUrl() }))}">Google Calendar</a>
       </div>
-    </div>`;
+    </div>`}`;
+  box.querySelectorAll('[data-freq]').forEach(b => { b.onclick = () => save({ freq: b.dataset.freq }); });
+  if (r.freq === 'none') return;
   const add = document.getElementById('reminderAddBtn'), choices = document.getElementById('reminderChoices');
   add.onclick = () => { choices.hidden = !choices.hidden; add.setAttribute('aria-expanded', choices.hidden ? 'false' : 'true'); };
-  box.querySelectorAll('[data-freq]').forEach(b => { b.onclick = () => save({ freq: b.dataset.freq }); });
   box.querySelectorAll('[data-day]').forEach(b => {
     b.onclick = () => {
       const d = Number(b.dataset.day), days = r.days.includes(d) ? r.days.filter(x => x !== d) : r.days.concat(d);

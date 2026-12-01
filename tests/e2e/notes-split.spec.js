@@ -217,7 +217,8 @@ test.describe('formatting, preview and printing', () => {
     await openChapter(page);
     await page.click('#splitToggleDetail');
     await page.fill('#notesArea', 'Hello\n\n===page===\n\nWorld');
-    await page.click('[data-nf="print"]');
+    await page.click('[data-nf="print"]');                                     // "PDF & share"
+    await page.click('#exPrint');
     const printed = await page.evaluate(() => window.__printed);
     expect(printed.title).toBe('Genesis 1 \u2014 my notes');
     expect(printed.breaks).toBe(1);
@@ -227,6 +228,23 @@ test.describe('formatting, preview and printing', () => {
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     await expect(page.locator('#printArea')).toHaveCount(0);
     expect(await page.evaluate(() => document.body.classList.contains('printing-notes'))).toBe(false);
+  });
+
+  test('notes can be saved as a PDF file, and the text size buttons change the notes too', async ({ page }) => {
+    await boot(page, WIDE);
+    await openChapter(page);
+    await page.click('#splitToggleDetail');
+    await page.fill('#notesArea', '# My thoughts\n\nLet there be light.\n\n===page===\n\nPage two');
+    await page.click('[data-nf="print"]');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#exSave')]);
+    expect(download.suggestedFilename()).toBe('genesis-1-notes.pdf');
+    const pdf = require('fs').readFileSync(await download.path(), 'latin1');
+    expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+    expect((pdf.match(/\/Type \/Page /g) || []).length).toBe(2);               // the page break made a second page
+    const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('notesArea')).fontSize));
+    const before = await size();
+    await page.click('[data-nf="bigger"]');
+    expect(await size()).toBeGreaterThan(before);
   });
 
   test('the Library shows chapter notes as clean text, without the formatting marks', async ({ page }) => {

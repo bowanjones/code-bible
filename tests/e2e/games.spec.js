@@ -31,8 +31,12 @@ test('a game played from a Story stop shows the "mark complete" bar and finishes
   await page.click('#storyContinueBtn');
   await expectView(page, 'view-arcade');
   await expect(page.locator('#arcadeBeatBar')).toContainText('Story activity');
+  await expect(page.locator('#beatBarBtn')).toContainText('Next reading');
   await page.click('#beatBarBtn');
   expect(await page.evaluate(() => Storage.isBeatComplete('gen1a-game'))).toBe(true);
+  // ...and it carries straight on to the next reading, not back to the home screen.
+  await expectView(page, 'view-story-read');
+  await expect(page.locator('#storyReadLabel')).toContainText('Genesis 1:9-19');
 });
 
 test('Flappy Dove plays end to end: flap, score, find the olive leaf, crash, fly again', async ({ page }) => {

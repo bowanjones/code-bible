@@ -200,7 +200,9 @@ function showView(id) {
 
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   $(id).classList.add('active');
+  document.body.classList.toggle('in-game', id === 'view-arcade');   // phones hide the big header while playing
   $('storyReadNextBar').style.display = id === 'view-story-read' ? 'flex' : 'none';
+  if (goalCelebrationPending && id !== 'view-arcade') setTimeout(maybeShowGoalCelebration, 400);
   if (id === 'view-story' || id === 'view-storybook' || id === 'view-arc') lastStoryListView = id;
   updateSplitUi();
   window.scrollTo(0, 0);
@@ -338,14 +340,19 @@ function toggleAaMenu(btn) {
 
 // ---------- Bible version ----------
 
+// Every translation is listed; only the ready ones (Bible.readyVersions) can be picked.
+// The rest show greyed out with "Coming soon" so readers know they're on the way.
 function fillVersionGrid(grid, onPick) {
   grid.innerHTML = '';
-  Bible.versionChoices(BIBLE_VERSIONS).forEach(version => {
+  BIBLE_VERSIONS.forEach(version => {
+    const ready = Bible.isReady(version);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'version-btn' + (Bible.activeVersion() === version ? ' active' : '');
-    btn.textContent = version;
-    btn.onclick = () => onPick(version, grid);
+    btn.className = 'version-btn' + (ready ? '' : ' coming-soon') + (ready && Bible.activeVersion() === version ? ' active' : '');
+    btn.dataset.version = version;
+    btn.innerHTML = `<span class="version-name">${version}</span>${ready ? '' : '<span class="version-soon">Coming soon</span>'}`;
+    if (ready) btn.onclick = () => onPick(version, grid);
+    else { btn.disabled = true; btn.setAttribute('aria-label', `${version}, coming soon`); }
     grid.appendChild(btn);
   });
 }
@@ -357,15 +364,9 @@ function setBibleVersion(version) {
   Bible.cache = {};
 }
 
-// Asked once, the first time Story mode is opened.
+// The first-run tutorial (tutorial.js) asks for the version, name, goal and reminders.
 function maybeAskForVersion() {
-  if (Storage.state.versionChosen) return;
-  const modal = $('versionModal');
-  fillVersionGrid($('versionModalGrid'), (version) => {
-    setBibleVersion(version);
-    modal.style.display = 'none';
-  });
-  modal.style.display = 'flex';
+  if (typeof Tutorial !== 'undefined') Tutorial.maybeStart();
 }
 
 // =====================================================================
@@ -733,16 +734,9 @@ function renderDetail() {
     const done = StoryEngine.isBeatComplete(beat);
     const bar = document.createElement('div');
     bar.className = 'beat-bar';
-    bar.innerHTML = done
-      ? `<p style="margin:0 0 10px; font-size:14px;"><strong>Story activity</strong> &mdash; already completed.</p>
-         <button class="secondary-btn" id="beatBarBtn" type="button" style="margin:0;">Back to Story</button>`
-      : `<p style="margin:0 0 10px; font-size:14px;"><strong>Story activity</strong> &mdash; play as long as you like, then continue.</p>
-         <button class="primary-btn" id="beatBarBtn" type="button" style="margin:0;">Mark complete &amp; return to Story</button>`;
+    bar.innerHTML = beatBarHtml(beat, done);
     body.appendChild(bar);
-    bar.querySelector('#beatBarBtn').onclick = () => {
-      if (!done) Storage.completeBeat(beat.id);
-      goBackToStoryList(beat);
-    };
+    bindBeatBar(bar, beat, done, () => goBackToStoryList(beat));
   }
 
   // Mark-as-read row (hidden while playing a Story beat, which tracks its own progress)
@@ -1066,15 +1060,8 @@ function openArcadeGame(gameId, opts) {
   if (opts.beat) {
     const done = StoryEngine.isBeatComplete(opts.beat);
     bar.style.display = '';
-    bar.innerHTML = done
-      ? `<p style="margin:0 0 10px; font-size:14px;"><strong>Story activity</strong> &mdash; already completed.</p>
-         <button class="secondary-btn" id="beatBarBtn" type="button" style="margin:0;">Back to Story</button>`
-      : `<p style="margin:0 0 10px; font-size:14px;"><strong>Story activity</strong> &mdash; play as long as you like, then continue.</p>
-         <button class="primary-btn" id="beatBarBtn" type="button" style="margin:0;">Mark complete &amp; return to Story</button>`;
-    bar.querySelector('#beatBarBtn').onclick = () => {
-      if (!done) Storage.completeBeat(opts.beat.id);
-      leaveArcade();
-    };
+    bar.innerHTML = beatBarHtml(opts.beat, done);
+    bindBeatBar(bar, opts.beat, done, leaveArcade);
   } else {
     bar.style.display = 'none';
     bar.innerHTML = '';
@@ -1089,6 +1076,29 @@ function openArcadeGame(gameId, opts) {
     console.error('Game failed to start:', gameId, e);
     mount.innerHTML = '<p class="hint">This game hit an error while starting. Try again, or pick another.</p>';
   }
+}
+
+// The bar above a Story game. "Continue" marks it done and goes straight on to the next stop
+// (usually the next reading); "Back to Story" returns to the list instead.
+function beatBarHtml(beat, done) {
+  const after = beatImmediatelyAfter(beat.id);
+  const nextLabel = !after ? 'Back to Story'
+    : after.beat.type === 'read' ? 'Next reading' : after.beat.type === 'summary' ? 'Next: recap' : 'Next activity';
+  return `<p style="margin:0 0 10px; font-size:14px;"><strong>Story activity</strong> &mdash; ${done ? 'already completed.' : 'play as long as you like, then continue.'}</p>
+    <div class="beat-bar-actions">
+      <button class="primary-btn" id="beatBarBtn" type="button">${done ? '' : 'Done &middot; '}${nextLabel} &rarr;</button>
+      ${after ? '<button class="secondary-btn" id="beatBarBackBtn" type="button">Back to Story</button>' : ''}
+    </div>`;
+}
+
+function bindBeatBar(bar, beat, done, back) {
+  bar.querySelector('#beatBarBtn').onclick = () => {
+    if (!done) Storage.completeBeat(beat.id);
+    const after = beatImmediatelyAfter(beat.id);
+    if (after) runBeatAction(after.beat); else back();
+  };
+  const backBtn = bar.querySelector('#beatBarBackBtn');
+  if (backBtn) backBtn.onclick = () => { if (!done) Storage.completeBeat(beat.id); back(); };
 }
 
 function leaveArcade() {
@@ -1109,7 +1119,7 @@ function leaveArcade() {
 function renderSettings() {
   fillVersionGrid($('versionGrid'), (version, grid) => {
     setBibleVersion(version);
-    grid.querySelectorAll('.version-btn').forEach(b => b.classList.toggle('active', b.textContent === version));
+    grid.querySelectorAll('.version-btn').forEach(b => b.classList.toggle('active', b.dataset.version === version));
   });
   applyTextSize(Storage.state.textSize || 'medium');
   $('dataStatus').textContent = '';
@@ -1185,6 +1195,98 @@ function renderGoalSettings() {
     renderGoalSettings();
   };
   renderStoryGoal($('goalSettingsTracker'));
+  renderGoalReminderChoice();
+}
+
+// ---------- reading goal met ----------
+// Called after every save (storage.js). The first time the goal is met in a day (or week),
+// celebrate: confetti, a card with that period's reward verse, and the home screen's goal
+// card shows it was met. Each period is celebrated once. If a game or the tutorial is on
+// screen, it waits until the reader leaves it.
+let goalCelebrationPending = false;
+let checkingGoal = false;
+function onStorageSaved() {
+  if (checkingGoal || typeof Habits === 'undefined' || !document.body) return;
+  checkingGoal = true;
+  try { checkGoalMet(); } finally { checkingGoal = false; }
+}
+
+function checkGoalMet() {
+  const p = Habits.goalProgress(Storage.state);
+  if (!p || !p.met) return;
+  const cur = p.history.find(h => h.current);
+  if (!cur) return;
+  const key = `${p.goal.type}|${p.goal.amount}|${p.goal.per}|${cur.key}`;
+  if (Storage.state.goalCelebrated === key) return;
+  Storage.state.goalCelebrated = key;
+  Storage.save();
+  goalCelebrationPending = true;
+  setTimeout(maybeShowGoalCelebration, 0);
+}
+
+function maybeShowGoalCelebration() {
+  if (!goalCelebrationPending) return;
+  const busy = $('view-arcade').classList.contains('active') || document.querySelector('.tutorial-overlay') ||
+    document.getElementById('celebrateOverlay');
+  if (busy) return;
+  goalCelebrationPending = false;
+  const p = Habits.goalProgress(Storage.state);
+  if (!p || !p.met) return;
+  const cur = p.history.find(h => h.current);
+  const v = goalRewardVerse(cur.key);
+  if (typeof Celebrate === 'undefined') { toast(`Goal met ${p.periodLabel}!`); return; }
+  Celebrate.overlay(`
+    <p class="celebrate-eyebrow">Reading goal</p>
+    <h2 class="celebrate-title">Goal met ${escapeText(p.periodLabel)}!</h2>
+    <p class="celebrate-sub">${escapeText(Habits.describeGoal(p.goal))}${p.inRow > 1 ? ` &middot; ${p.inRow} ${p.goal.per === 'day' ? 'days' : 'weeks'} in a row` : ''}</p>
+    <p class="celebrate-big-news">&#128275; You unlocked ${p.goal.per === 'day' ? 'today\u2019s' : 'this week\u2019s'} reward verse</p>
+    <blockquote class="celebrate-verse">&ldquo;${escapeText(v.text)}&rdquo;<cite>${escapeText(v.ref)} KJV</cite></blockquote>
+    <div class="celebrate-actions">
+      <button type="button" class="secondary-btn" id="goalShareBtn">Share</button>
+      <button type="button" class="primary-btn" data-close>Keep going</button>
+    </div>`, { className: 'celebrate-goal' });
+  $('goalShareBtn').onclick = () => shareGoalCard(p, v);
+  Celebrate.effect('confetti');
+  if ($('view-story').classList.contains('active')) renderStoryHome();
+}
+
+// The goal met, as a picture to share: the reward verse on a background of their choosing.
+function shareGoalCard(p, v) {
+  const streak = p.inRow > 1 ? ` \u00B7 ${p.inRow} ${p.goal.per === 'day' ? 'days' : 'weeks'} in a row` : '';
+  ShareCard.open({
+    eyebrow: `Reading goal met ${p.periodLabel}`,
+    text: v.text, ref: `${v.ref} KJV`,
+    note: Habits.describeGoal(p.goal) + streak,
+    shareText: `I met my reading goal ${p.periodLabel} (${Habits.describeGoal(p.goal).toLowerCase()}) in Code Bible.\n\u201C${v.text}\u201D ${v.ref}` + (typeof appUrl === 'function' ? `\n${appUrl()}` : ''),
+    filename: 'reading-goal-met'
+  });
+}
+
+// Under the goal: no reminders, or jump to the reminder picker to choose a time.
+function renderGoalReminderChoice() {
+  const box = $('goalReminderChoice');
+  if (!box || typeof Reminders === 'undefined') return;
+  const r = Reminders.normalize(Storage.state.reminder);
+  const off = r.freq === 'none';
+  box.innerHTML = `<button type="button" class="chip${off ? ' active' : ''}" data-remind="none">No reminders</button>
+    <button type="button" class="chip${off ? '' : ' active'}" data-remind="on">${off ? 'Remind me' : escapeText(Reminders.describe(r))}</button>`;
+  box.querySelector('[data-remind="none"]').onclick = () => {
+    Storage.state.reminder = Object.assign(r, { freq: 'none', updatedAt: Date.now() });
+    Storage.save();
+    renderGoalReminderChoice();
+    if (typeof renderReminderSettings === 'function') renderReminderSettings();
+    toast('No reminders. You can turn them on any time.');
+  };
+  box.querySelector('[data-remind="on"]').onclick = () => {
+    if (off) {
+      Storage.state.reminder = Object.assign(r, { freq: 'daily', updatedAt: Date.now() });
+      Storage.save();
+      renderGoalReminderChoice();
+      if (typeof renderReminderSettings === 'function') renderReminderSettings();
+    }
+    const sec = $('reminderSection');
+    if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
 }
 
 function renderProfileSettings() {
@@ -1363,6 +1465,7 @@ async function resetAllProgress() {
 
 function renderFriends() {
   Friends.renderTab($('linkedFriends'));
+  if (typeof Shares !== 'undefined') Shares.renderInbox($('sharedInbox'));
   // Book picker for "Share a scripture"
   const bookSel = $('shareVerseBook');
   if (bookSel.options.length <= 1) {
@@ -1403,6 +1506,8 @@ function onShareChapterChosen() {
   const chapter = parseInt($('shareVerseChapter').value, 10);
   const list = $('shareVerseList');
   $('shareVerseBtn').disabled = true;
+  $('shareVerseImageBtn').disabled = true;
+  $('shareVerseFriendBtn').disabled = true;
   $('shareVerseStatus').textContent = '';
   if (!book || !chapter) { list.innerHTML = ''; return; }
   list.innerHTML = '<p class="hint">Loading&hellip;</p>';
@@ -1417,6 +1522,8 @@ function onShareChapterChosen() {
     const sync = () => {
       const n = boxes().filter(b => b.checked).length;
       $('shareVerseBtn').disabled = !n;
+      $('shareVerseImageBtn').disabled = !n;
+      $('shareVerseFriendBtn').disabled = !n;
       $('shareVerseBtn').textContent = n ? `Share ${n} verse${n === 1 ? '' : 's'}` : 'Share selected verses';
       const allBox = $('shareVerseAll');
       allBox.checked = n === boxes().length;
@@ -1435,7 +1542,7 @@ function onShareChapterChosen() {
   });
 }
 
-async function shareSelectedVerses() {
+async function shareSelectedVerses(opts) {
   const book = $('shareVerseBook').value;
   const chapter = parseInt($('shareVerseChapter').value, 10);
   const checked = Array.from($('shareVerseList').querySelectorAll('input[value]:checked')).map(i => parseInt(i.value, 10));
@@ -1444,6 +1551,12 @@ async function shareSelectedVerses() {
   const wanted = new Set(checked);
   const text = data.verses.filter(v => wanted.has(v.verse)).map(v => v.text.trim()).join(' ');
   const ref = `${book} ${chapter}:${formatVerseList(checked)} (${Bible.activeVersion()})`;
+  const item = { kind: 'scripture', book, chapter, verse: Math.min(...checked), ref: `${book} ${chapter}:${formatVerseList(checked)} ${Bible.activeVersion()}`, passage: text };
+  if (opts && opts.friend) { Shares.openComposer(item); return; }
+  if (opts && opts.image) {
+    ShareCard.open({ text, ref: item.ref, filename: `${book} ${chapter}`, friendItem: item });
+    return;
+  }
   const result = await shareOrCopy({ title: ref, text: `\u201C${text}\u201D \u2014 ${ref}` });
   $('shareVerseStatus').textContent =
     result === 'copied' ? 'Copied to your clipboard.' :
@@ -1561,6 +1674,7 @@ function init() {
 
   StudyHelp.init();
   Friends.init();
+  if (typeof Shares !== 'undefined') Shares.init();
 
   // Side by side
   $('splitSetting').onclick = () => {
@@ -1602,6 +1716,7 @@ function init() {
     e.target.value = '';
   };
   $('resetProgressBtn').onclick = resetAllProgress;
+  $('replayTutorialBtn').onclick = () => Tutorial.start();
   $('resetSelectedBtn').onclick = resetSelectedParts;
 
   // Friends
@@ -1637,6 +1752,8 @@ function init() {
   };
   $('shareVerseChapter').onchange = onShareChapterChosen;
   $('shareVerseBtn').onclick = shareSelectedVerses;
+  $('shareVerseImageBtn').onclick = () => shareSelectedVerses({ image: true });
+  $('shareVerseFriendBtn').onclick = () => shareSelectedVerses({ friend: true });
 
   // Learn which Bible versions this site ships before the first screen draws
   // (capped so a slow network can never block the app from starting).
@@ -1644,6 +1761,7 @@ function init() {
     .then(() => {
       // Opened from a plan invite link: go straight to Library > Plans, where the invite waits.
       if (invited) { nav.hubTab = 'plans'; showTab('hub'); } else showTab('story');
+      document.body.dataset.ready = '1';      // the first screen is drawn (the browser tests wait for this)
     });
 }
 

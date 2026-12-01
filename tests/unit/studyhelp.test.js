@@ -64,6 +64,19 @@ test('the search box builds a safe Google search', () => {
   assert.equal(S.searchUrl('a&b=c#d'), 'https://www.google.com/search?q=a%26b%3Dc%23d');
 });
 
+test('the search box adds the passage to the search, unless turned off or a reference is typed', () => {
+  globalThis.BOOKS = BOOKS;                       // in the app, data.js provides the book list
+  const ctx = { book: 'Genesis', chapter: 1, verses: [6] };
+  assert.equal(S.searchQuery('what does firmament mean', ctx, true), 'what does firmament mean Genesis 1:6');
+  assert.equal(S.searchQuery('what does firmament mean', ctx, false), 'what does firmament mean');
+  assert.equal(S.searchQuery('firmament Psalms 19', ctx, true), 'firmament Psalms 19', 'a reference of their own is left alone');
+  assert.equal(S.searchQuery('top 10 facts about creation', ctx, true), 'top 10 facts about creation Genesis 1:6');
+  assert.equal(S.searchQuery('   ', ctx, true), '', 'nothing typed: nothing searched');
+  assert.equal(S.searchQuery('who wrote it', { book: 'Genesis', chapter: 1, verses: [] }, true), 'who wrote it Genesis 1');
+  assert.equal(S.searchQuery('love in 1 John 4', ctx, true), 'love in 1 John 4');
+  delete globalThis.BOOKS;
+});
+
 test('question presets mention the passage', () => {
   const chips = S.chips('Genesis 1:3');
   assert.ok(chips.length >= 5);

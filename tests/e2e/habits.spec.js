@@ -46,9 +46,17 @@ test('a reading goal: set it, read, and watch the tracker fill', async ({ page }
   await page.click('#goalSaveBtn');
   await expect(page.locator('#goalSettingsTracker .goal-title')).toHaveText('2 chapters a day');
   await page.evaluate(() => { Storage.markRead('Psalms', 23); Storage.markRead('Psalms', 1); });
+  // Meeting it is celebrated once, with that day's reward verse.
+  await expect(page.locator('#celebrateOverlay')).toContainText('Goal met today!');
+  await expect(page.locator('#celebrateOverlay .celebrate-verse')).toContainText('KJV');
+  await page.locator('#celebrateOverlay [data-close]').click();
+  await page.evaluate(() => Storage.markRead('Psalms', 2));
+  await expect(page.locator('#celebrateOverlay')).toHaveCount(0);
   await tab(page, 'story');
-  await expect(page.locator('#storyGoal .goal-count')).toHaveText('2 / 2 today');
+  await expect(page.locator('#storyGoal .goal-count')).toHaveText('3 / 2 today');
   await expect(page.locator('#storyGoal .goal-card')).toHaveClass(/met/);
+  await expect(page.locator('#storyGoal .goal-met-banner')).toContainText('Goal met today!');   // the home screen shows it too
+  await expect(page.locator('#storyGoal .goal-reward')).toBeVisible();
   await expect(page.locator('#storyGoal .goal-day.current')).toHaveClass(/met/);
   // The week runs Sunday to Saturday, with three-letter day names.
   await expect(page.locator('#storyGoal .goal-day')).toHaveCount(7);
@@ -62,6 +70,7 @@ test('a days-a-week goal, and reading time counts toward a minutes goal', async 
   await tab(page, 'story');
   await expect(page.locator('#storyGoal .goal-title')).toHaveText('Read on 3 days a week');
   await page.evaluate(() => { Storage.setGoal({ type: 'minutes', amount: 1, per: 'day' }); Storage.addReadingSeconds(75); });
+  await page.locator('#celebrateOverlay [data-close]').click();
   await tab(page, 'story');
   await expect(page.locator('#storyGoal .goal-count')).toHaveText('1 / 1 today');
 });
@@ -101,6 +110,7 @@ test('a reward message waits its turn instead of covering what the reader just d
   await page.evaluate(() => {
     const el = document.getElementById('appToast');
     if (el) el.style.display = 'none';
+    toastQueue.length = 0;                     // start from a quiet screen (no start-up reward news waiting)
     toast('Added to your chapter notes.');
     toastWhenFree('New reward unlocked: test. Choose it in Settings.');
   });

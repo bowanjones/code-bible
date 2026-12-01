@@ -198,7 +198,8 @@ test.describe('leaving and clearing', () => {
     await phone.click('#authSignOutBtn');
     await phone.waitForLoadState('load');
     await expect.poll(async () => Object.keys((await state(phone)).progress).length).toBe(0);
-    if (await phone.locator('#versionModal').isVisible()) await phone.locator('#versionModalGrid .version-btn').first().click();
+    await phone.waitForFunction(() => document.body.dataset.ready === '1');
+    if (await phone.locator('.tutorial-overlay').isVisible()) await phone.locator('[data-tut="skip"]').click();
     await tab(phone, 'settings');
     await expect(phone.locator('#authEmail')).toBeVisible();
 

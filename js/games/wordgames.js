@@ -465,10 +465,14 @@ function isVersePlayable(v) {
   return StoryEngine.isVerseRead(v.book, v.chapter, v.verse);
 }
 
+// Free-play word searches (when no finished Story stop has one). Five themed words each.
 const WORD_SEARCH_SETS = [
-  { name: "Fruit of the Spirit", words: ["LOVE", "JOY", "PEACE", "PATIENCE", "KINDNESS", "GOODNESS", "FAITH", "GENTLENESS"] },
-  { name: "Creation Week", words: ["LIGHT", "SKY", "LAND", "SEAS", "SUN", "MOON", "STARS", "ADAM", "EVE"] },
-  { name: "Names for Jesus", words: ["SAVIOR", "SHEPHERD", "LAMB", "MESSIAH", "REDEEMER", "LION", "VINE", "LIGHT"] }
+  { name: "Fruit of the Spirit", words: ["LOVE", "JOY", "PEACE", "FAITH", "MEEKNESS"] },
+  { name: "Creation Week", words: ["LIGHT", "SEAS", "MOON", "STARS", "ADAM"] },
+  { name: "Names for Jesus", words: ["SAVIOUR", "SHEPHERD", "LAMB", "MESSIAH", "VINE"] },
+  { name: "Noah and the Ark", words: ["NOAH", "ARK", "DOVE", "RAINBOW", "FLOOD"] },
+  { name: "The Christmas Story", words: ["MARY", "JOSEPH", "MANGER", "STAR", "ANGEL"] },
+  { name: "The Twelve", words: ["PETER", "JOHN", "JAMES", "ANDREW", "THOMAS"] }
 ];
 
 const MEMORY_MATCH_ICONS = ["\u2721", "\u{1F54A}", "\u2693", "\u{1F41F}", "\u{1F3FA}", "\u{1F31F}", "\u{1F41A}", "\u{1F338}"];
@@ -519,32 +523,48 @@ GameRegistry.register({
     // Only draw from verses that are fair game right now — anchored to this
     // beat's own position in the story if launched from one, so replaying
     // an earlier stop never leaks in verses read since. Same rule as
-    // Scripture Unscramble.
+    // Scripture Unscramble. A round is ten verses.
+    const ROUND = 10;
     const readPool = versePool();
-    const order = wgShuffle(readPool);
-    let i = 0, score = 0;
-    const box = document.createElement('div');
-    box.className = 'quiz-box';
-    container.appendChild(box);
+    let order = [], i = 0, score = 0, streak = 0, timer = 0;
+    const wrap = document.createElement('div');
+    container.appendChild(wrap);
+    const unkeys = PuzzleKit.numberKeys(wrap, '.quiz-opt');
+
+    function newRound() {
+      order = wgShuffle(readPool).slice(0, Math.min(ROUND, readPool.length));
+      i = 0; score = 0; streak = 0;
+      render();
+    }
 
     function render() {
-      if (order.length === 0) {
-        box.innerHTML = `<div class="quiz-result">
+      if (readPool.length === 0) {
+        wrap.innerHTML = `<div class="quiz-box quiz-result">
           <div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Nothing to fill in yet</div>
           <p class="hint">Read a bit more first — this game only pulls verses from what you've already read.</p>
         </div>`;
         return;
       }
       if (i >= order.length) {
-        box.innerHTML = `<div class="quiz-result"><div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Your score</div><div class="score">${score} / ${order.length}</div></div>`;
-        box.appendChild(ArcadeUtil.makeOverlayButton('Play again', () => { i = 0; score = 0; render(); }));
+        wrap.innerHTML = '';
+        wrap.appendChild(PuzzleKit.endCard({ id: 'fillblank', score, total: order.length, label: 'Verses completed', onAgain: newRound, againLabel: readPool.length > ROUND ? `Next ${Math.min(ROUND, readPool.length)} verses` : 'Play again' }));
         return;
       }
       const v = order[i];
-      box.innerHTML = `
-        <div class="quiz-progress">Verse ${i + 1} of ${order.length} &middot; ${v.ref}</div>
-        <p class="quiz-q">${v.text}</p>
-        ${wgShuffle(v.options).map(opt => `<button class="quiz-opt" data-opt="${opt}">${opt}</button>`).join('')}`;
+      const head = PuzzleKit.header();
+      head.set(i, order.length, 'Verse ');
+      head.score(score + ' correct');
+      head.streak(streak);
+      const parts = String(v.text).split('___');
+      wrap.innerHTML = `<div class="quiz-box pk-card">
+        <div class="fb-ref">${escapeText(v.ref)}</div>
+        <p class="quiz-q fb-verse">${escapeText(parts[0])}<span class="fb-blank" aria-label="missing word">?</span>${escapeText(parts.slice(1).join('___'))}</p>
+        <div class="fb-opts">${wgShuffle(v.options).map((opt, k) => `<button class="quiz-opt" data-opt="${escapeText(opt)}"><span class="pk-key" aria-hidden="true">${k + 1}</span><span>${escapeText(opt)}</span></button>`).join('')}</div>
+        <p class="pk-say" aria-live="polite"></p>
+      </div>`;
+      const box = wrap.firstElementChild;
+      box.prepend(head.el);
+      const blank = box.querySelector('.fb-blank'), say = box.querySelector('.pk-say');
       box.querySelectorAll('.quiz-opt').forEach(btn => {
         btn.onclick = () => {
           const correct = btn.dataset.opt === v.answer;
@@ -553,38 +573,82 @@ GameRegistry.register({
             if (b.dataset.opt === v.answer) b.classList.add('correct');
             else if (b === btn) b.classList.add('incorrect');
           });
-          if (correct) score++;
-          setTimeout(() => { i++; render(); }, 900);
+          blank.textContent = v.answer;
+          blank.classList.add(correct ? 'good' : 'bad', 'filled');
+          if (correct) { score++; streak++; PuzzleKit.say(say, streak >= 3 ? `Correct! ${streak} in a row` : 'Correct!', 'good'); }
+          else { streak = 0; PuzzleKit.say(say, `It’s “${v.answer}”`, 'bad'); }
+          head.set(i + 1, order.length, 'Verse ');
+          head.score(score + ' correct');
+          head.streak(streak);
+          timer = setTimeout(() => { i++; render(); }, correct ? 950 : 1700);
         };
       });
     }
-    render();
-    return { unmount() {} };
+    newRound();
+    return { unmount() { clearTimeout(timer); unkeys(); } };
   }
 });
 
 // ---------- Word search ----------
-function buildWordSearchGrid(words, size) {
+// A small, themed puzzle: five words from one theme on a grid just big enough for them.
+// Find a word by dragging across it (finger or mouse), or by tapping its first and last
+// letter. Every word appears exactly once on the grid (forwards, backwards or along any
+// line), so whatever you trace is the word that gets crossed off.
+const WS_WORD_COUNT = 5;
+const WS_COLORS = ['ws-c0', 'ws-c1', 'ws-c2', 'ws-c3', 'ws-c4', 'ws-c5'];
+const WS_ALL_DIRS = [[1, 0], [0, 1], [1, 1], [1, -1], [-1, 0], [0, -1], [-1, -1], [-1, 1]];
+
+// Choose up to `count` words from a set: no repeats, and no word hiding inside another
+// (SEAS inside SEASONS would let one find light up the other). Shorter words are preferred
+// so the grid stays small; the words keep their order from the set.
+function pickWordSearchWords(words, count) {
+  const clean = [...new Set((words || []).map(w => String(w).toUpperCase().replace(/[^A-Z]/g, '')).filter(w => w.length >= 3))];
+  const order = wgShuffle(clean).sort((a, b) => (a.length > 9) - (b.length > 9));
+  const chosen = [];
+  const rev = w => w.split('').reverse().join('');
+  order.forEach(w => {
+    if (chosen.length >= count) return;
+    const clash = chosen.some(c => c.includes(w) || w.includes(c) || c.includes(rev(w)) || w.includes(rev(c)));
+    if (!clash) chosen.push(w);
+  });
+  return clean.filter(w => chosen.includes(w));
+}
+
+// How many times `word` can be read in the grid, in any of the 8 directions.
+function countWordInGrid(grid, word) {
+  const size = grid.length;
+  let n = 0;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    if (grid[y][x] !== word[0]) continue;
+    WS_ALL_DIRS.forEach(([dx, dy]) => {
+      for (let k = 1; k < word.length; k++) {
+        const xx = x + dx * k, yy = y + dy * k;
+        if (xx < 0 || yy < 0 || xx >= size || yy >= size || grid[yy][xx] !== word[k]) return;
+      }
+      n++;
+    });
+  }
+  // A palindrome reads the same both ways from its own cells: count that once.
+  return word === word.split('').reverse().join('') ? n / 2 : n;
+}
+
+function placeWordSearch(words, size) {
   const grid = Array.from({ length: size }, () => Array(size).fill(null));
   const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
   const placed = [];
-  words.forEach(word => {
-    // Every word gets its own untouched cells — no crossing through another
-    // word's letters, even where they'd happen to coincide. That keeps each
-    // word's path unambiguous instead of accidentally tracing through a
-    // different word placed nearby.
-    for (let attempt = 0; attempt < 200; attempt++) {
+  // Longest first, so the hard ones get room. Words never share cells.
+  words.slice().sort((a, b) => b.length - a.length).forEach(word => {
+    for (let attempt = 0; attempt < 300; attempt++) {
       const [dx, dy] = dirs[Math.floor(Math.random() * dirs.length)];
-      const x0 = dx === 1 ? Math.floor(Math.random() * (size - word.length + 1))
-        : dx === -1 ? Math.floor(Math.random() * (size - word.length + 1)) + word.length - 1
+      const x0 = dx === 1 ? Math.floor(Math.random() * (size - word.length + 1)) : Math.floor(Math.random() * size);
+      const y0 = dy === 1 ? Math.floor(Math.random() * (size - word.length + 1))
+        : dy === -1 ? Math.floor(Math.random() * (size - word.length + 1)) + word.length - 1
         : Math.floor(Math.random() * size);
-      const y0 = dy === 1 ? Math.floor(Math.random() * (size - word.length + 1)) : Math.floor(Math.random() * size);
-      let ok = true;
       const cells = [];
+      let ok = true;
       for (let k = 0; k < word.length; k++) {
         const x = x0 + dx * k, y = y0 + dy * k;
-        if (x < 0 || x >= size || y < 0 || y >= size) { ok = false; break; }
-        if (grid[y][x]) { ok = false; break; } // any occupied cell disqualifies this placement
+        if (x < 0 || x >= size || y < 0 || y >= size || grid[y][x]) { ok = false; break; }
         cells.push({ x, y });
       }
       if (ok) {
@@ -594,262 +658,402 @@ function buildWordSearchGrid(words, size) {
       }
     }
   });
-  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    if (!grid[y][x]) grid[y][x] = letters[Math.floor(Math.random() * letters.length)];
+  // Filler letters are drawn from the puzzle's own letters (so nothing stands out), and
+  // re-drawn wherever they'd spell a second copy of a word.
+  const pool = words.join('') || 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const blanks = [];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!grid[y][x]) blanks.push({ x, y });
+  const fill = letters => blanks.forEach(c => { grid[c.y][c.x] = letters[Math.floor(Math.random() * letters.length)]; });
+  const unique = () => placed.every(p => countWordInGrid(grid, p.word) === 1);
+  fill(pool);
+  for (let tries = 0; tries < 60 && !unique(); tries++) fill(pool);
+  for (let tries = 0; tries < 200 && !unique(); tries++) fill('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  return { grid, placed, unique: unique() };
+}
+
+function buildWordSearchGrid(words, size) {
+  let best = null;
+  for (let i = 0; i < 12; i++) {
+    const r = placeWordSearch(words, size);
+    if (!best || r.placed.length > best.placed.length || (r.placed.length === best.placed.length && r.unique && !best.unique)) best = r;
+    if (r.unique && r.placed.length === words.length) break;
   }
-  return { grid, placed };
+  return best;
 }
 
 GameRegistry.register({
   id: 'wordsearch',
   title: 'Word Search',
-  sub: 'Tap the first and last letter of each hidden word',
+  sub: 'Drag across each hidden word, or tap its first and last letter',
   mount(container) {
-    const size = 13;
-    // If this was launched from a Story beat that specifies its own word
-    // set (words drawn only from the passage just read), use that instead
-    // of a random general-purpose set — keeps the puzzle tied to what's
-    // actually been read so far, same principle as Fill in the Blank and
-    // Scripture Unscramble.
+    // If this was launched from a Story beat that specifies its own word set (words drawn
+    // only from the passage just read), use that; in free play, a set from any Story stop
+    // the reader has finished, or one of the general sets.
     const fromBeat = (typeof activeStoryBeat !== 'undefined' && activeStoryBeat && activeStoryBeat.wordSet)
       ? activeStoryBeat.wordSet
       : null;
-    // Free play: a word search from any Story stop the reader has finished.
     const set = fromBeat || pickOne(finishedStoryData('wordSet')) || pickOne(WORD_SEARCH_SETS);
-    const { grid, placed } = buildWordSearchGrid(set.words, size);
-    // Only words that actually made it onto the grid count — with fully
-    // disjoint placement a very long word could in rare cases fail to find
-    // room; falling back to `set.words` here would list something with no
-    // way to ever find it.
-    const wordList = placed.map(p => p.word);
-    const found = new Set();
-    let firstPick = null;
+    const words = pickWordSearchWords(set.words, WS_WORD_COUNT);
+    const longest = Math.max(5, ...words.map(w => w.length));
+    const size = Math.max(8, longest + 1);
+    const { grid, placed } = buildWordSearchGrid(words, size);
+    // Only words that made it onto the grid count, listed in the set's order.
+    const wordList = words.filter(w => placed.some(p => p.word === w));
+    const found = new Map();   // word -> colour class
+    let firstPick = null;      // tap mode: the first letter tapped
+    let drag = null;           // drag mode: { start, cells, moved, id }
 
     const wrap = document.createElement('div');
-    wrap.innerHTML = `<p class="quiz-progress">${set.name}</p>`;
-    const list = document.createElement('p');
-    list.className = 'hint';
-    const table = document.createElement('div');
-    table.className = 'wordsearch-grid';
-    table.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+    wrap.className = 'ws-wrap';
+    wrap.innerHTML = `
+      <div class="ws-findbox">
+        <div class="ws-head">
+          <p class="ws-findlabel">Find these ${wordList.length} words</p>
+          <p class="ws-count" aria-live="polite"></p>
+        </div>
+        <p class="ws-theme">${escapeText(set.name)}</p>
+        <div class="ws-words"></div>
+      </div>
+      <div class="wordsearch-grid" aria-label="Letter grid"></div>
+      <p class="hint ws-howto">Drag across a word, or tap its first letter and then its last.</p>`;
     container.appendChild(wrap);
-    wrap.appendChild(list);
-    wrap.appendChild(table);
+    const listEl = wrap.querySelector('.ws-words');
+    const countEl = wrap.querySelector('.ws-count');
+    const table = wrap.querySelector('.wordsearch-grid');
+    table.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+    table.style.setProperty('--ws-size', size);
 
-    function key(x, y) { return x + ',' + y; }
+    const cellEl = (x, y) => table.children[y * size + x];
 
     function cellsBetween(a, b) {
-      const dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y);
-      const len = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) + 1;
-      // must be a straight line (horizontal/vertical/diagonal)
-      if (a.x !== b.x && a.y !== b.y && Math.abs(b.x - a.x) !== Math.abs(b.y - a.y)) return null;
+      const ddx = b.x - a.x, ddy = b.y - a.y;
+      if (ddx !== 0 && ddy !== 0 && Math.abs(ddx) !== Math.abs(ddy)) return null;   // must be a straight line
+      const dx = Math.sign(ddx), dy = Math.sign(ddy);
+      const len = Math.max(Math.abs(ddx), Math.abs(ddy)) + 1;
       const cells = [];
       for (let k = 0; k < len; k++) cells.push({ x: a.x + dx * k, y: a.y + dy * k });
       return cells;
     }
 
-    function updateWordList() {
-      list.textContent = wordList.map(w => found.has(w) ? `\u2713 ${w}` : w).join('   ');
+    // While dragging, bend the line to the nearest straight direction so a slightly wobbly
+    // finger still selects a clean row, column or diagonal.
+    function snappedLine(a, b) {
+      let ddx = b.x - a.x, ddy = b.y - a.y;
+      const ax = Math.abs(ddx), ay = Math.abs(ddy);
+      if (ax > ay * 2) ddy = 0;
+      else if (ay > ax * 2) ddx = 0;
+      else { const m = Math.max(ax, ay); ddx = Math.sign(ddx) * m; ddy = Math.sign(ddy) * m; }
+      let end = { x: a.x + ddx, y: a.y + ddy };
+      while (end.x < 0 || end.y < 0 || end.x >= size || end.y >= size) {
+        end = { x: end.x - Math.sign(ddx), y: end.y - Math.sign(ddy) };
+      }
+      return cellsBetween(a, end);
+    }
+
+    function renderWordList() {
+      listEl.innerHTML = wordList.map(w => {
+        const c = found.get(w);
+        return `<span class="ws-word${c ? ' found ' + c : ''}" data-word="${w}">${c ? '<span class="ws-tick" aria-hidden="true">&#10003;</span>' : ''}<span class="ws-word-text">${w}</span></span>`;
+      }).join('');
+      countEl.textContent = `${found.size} of ${wordList.length} found`;
     }
 
     function renderGrid() {
       table.innerHTML = '';
       for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'ws-cell';
         btn.textContent = grid[y][x];
         btn.dataset.x = x; btn.dataset.y = y;
-        btn.onclick = () => handlePick(x, y, btn);
         table.appendChild(btn);
       }
     }
 
-    function handlePick(x, y, el) {
-      if (!firstPick) {
-        firstPick = { x, y, el };
-        el.classList.add('selected');
+    function showPreview(cells) {
+      table.querySelectorAll('.ws-cell.selecting').forEach(c => c.classList.remove('selecting'));
+      (cells || []).forEach(c => cellEl(c.x, c.y).classList.add('selecting'));
+    }
+
+    // Check a traced line of cells against the words still to find.
+    function tryCells(cells) {
+      if (!cells || cells.length < 2) return false;
+      const fwd = cells.map(c => grid[c.y][c.x]).join('');
+      const back = fwd.split('').reverse().join('');
+      const word = wordList.find(w => !found.has(w) && (w === fwd || w === back));
+      if (!word) {
+        cells.forEach(c => {
+          const el = cellEl(c.x, c.y);
+          el.classList.add('ws-miss');
+          setTimeout(() => el.classList.remove('ws-miss'), 380);
+        });
+        return false;
+      }
+      const color = WS_COLORS[found.size % WS_COLORS.length];
+      found.set(word, color);
+      // Colour the letters actually traced (they are the word's only copy on the grid).
+      cells.forEach(c => cellEl(c.x, c.y).classList.add('found', color));
+      renderWordList();
+      const chip = listEl.querySelector(`[data-word="${word}"]`);
+      if (chip) chip.classList.add('just-found');
+      if (navigator.vibrate) { try { navigator.vibrate(25); } catch (e) { /* not allowed */ } }
+      if (found.size === wordList.length) setTimeout(finish, 450);
+      return true;
+    }
+
+    function finish() {
+      if (typeof Celebrate !== 'undefined' && Celebrate.effect) Celebrate.effect('confetti');
+      const done = document.createElement('div');
+      done.className = 'ws-done';
+      done.innerHTML = `<p class="ws-done-title">&#127881; All ${wordList.length} found!</p><p class="hint" style="margin:4px 0 0;">${escapeText(set.name)}: ${wordList.join(', ')}</p>`;
+      done.appendChild(ArcadeUtil.makeOverlayButton('Play again', () => {
+        container.innerHTML = '';
+        GameRegistry.get('wordsearch').mount(container);
+      }));
+      wrap.querySelector('.ws-howto').replaceWith(done);
+    }
+
+    const cellFromPoint = (x, y) => {
+      const el = document.elementFromPoint(x, y);
+      const cell = el && el.closest ? el.closest('.ws-cell') : null;
+      return cell && table.contains(cell) ? { x: Number(cell.dataset.x), y: Number(cell.dataset.y) } : null;
+    };
+
+    table.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      const start = cellFromPoint(e.clientX, e.clientY);
+      if (!start) return;
+      e.preventDefault();
+      try { table.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+      drag = { start, cells: [start], moved: false, id: e.pointerId };
+      showPreview(drag.cells);
+    });
+    table.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const at = cellFromPoint(e.clientX, e.clientY);
+      if (!at) return;
+      if (at.x !== drag.start.x || at.y !== drag.start.y) drag.moved = true;
+      drag.cells = snappedLine(drag.start, at) || drag.cells;
+      showPreview(drag.cells);
+    });
+    table.addEventListener('pointerup', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag;
+      drag = null;
+      showPreview([]);
+      if (d.moved && d.cells.length > 1) {
+        // A drag: check what was traced.
+        if (firstPick) { cellEl(firstPick.x, firstPick.y).classList.remove('selected'); firstPick = null; }
+        tryCells(d.cells);
         return;
       }
-      const cells = cellsBetween(firstPick, { x, y });
-      const revCells = cells ? cells.slice().reverse() : null;
-      let match = null;
-      if (cells) {
-        const word1 = cells.map(c => grid[c.y][c.x]).join('');
-        const word2 = revCells.map(c => grid[c.y][c.x]).join('');
-        match = placed.find(p => !found.has(p.word) && (p.word === word1 || p.word === word2));
+      // A tap: the first tap marks the start, the second the end.
+      const at = d.start;
+      if (!firstPick) {
+        firstPick = at;
+        cellEl(at.x, at.y).classList.add('selected');
+        return;
       }
-      if (match) {
-        found.add(match.word);
-        match.cells.forEach(c => {
-          const cellEl = table.children[c.y * size + c.x];
-          cellEl.classList.remove('selected');
-          cellEl.classList.add('found');
-        });
-        updateWordList();
-        if (found.size === wordList.length) {
-          setTimeout(() => {
-            wrap.appendChild(ArcadeUtil.makeOverlayButton('Nice! Play again', () => { container.innerHTML = ''; container.appendChild(mount2()); }));
-          }, 200);
-        }
-      } else {
-        firstPick.el.classList.remove('selected');
-      }
+      cellEl(firstPick.x, firstPick.y).classList.remove('selected');
+      const same = firstPick.x === at.x && firstPick.y === at.y;
+      if (!same) tryCells(cellsBetween(firstPick, at));
       firstPick = null;
-    }
+    });
+    const dropDrag = e => { if (drag && e.pointerId === drag.id) { drag = null; showPreview([]); } };
+    table.addEventListener('pointercancel', dropDrag);
+    table.addEventListener('lostpointercapture', e => setTimeout(() => dropDrag(e), 0));   // never leave a line hanging
+    table.addEventListener('pointermove', e => { if (drag && e.pointerType === 'mouse' && e.buttons === 0) dropDrag(e); });
 
-    function mount2() {
-      const d = document.createElement('div');
-      const inst = GameRegistry.get('wordsearch').mount(d);
-      return d;
-    }
-
-    updateWordList();
+    renderWordList();
     renderGrid();
     return { unmount() {} };
   }
 });
 
 // ---------- Rebuild the Verse (word order) ----------
+// Shared by Rebuild the Verse (words) and Unscramble (letters): a bank of tiles, an answer row,
+// Clear and Hint. Tap a tile to move it across, or drag it (enableDragDrop in js/games.js) to
+// any spot in the answer row. The answer checks itself once every tile is placed.
+//   opts: { pieces: [...] (in the right order), bank: [...] (shuffled), kind: 'word'|'letter',
+//           onSolved(hintsUsed), say: element, slots: true to show empty boxes }
+function buildTilePuzzle(box, opts) {
+  const target = opts.pieces;
+  box.insertAdjacentHTML('beforeend', `
+    <div class="unscramble-answer ${opts.kind === 'letter' ? 'us-letters' : 'vb-words'}" aria-label="Your answer"></div>
+    <div class="unscramble-bank ${opts.kind === 'letter' ? 'us-letters' : 'vb-words'}" aria-label="Tiles to place"></div>
+    <div class="unscramble-actions">
+      <button class="secondary-btn" data-act="clear" type="button">↺ Clear</button>
+      <button class="secondary-btn" data-act="hint" type="button">\u{1F4A1} Hint</button>
+    </div>`);
+  const answerEl = box.querySelector('.unscramble-answer'), bankEl = box.querySelector('.unscramble-bank');
+  let hintsUsed = 0, solved = false;
+
+  const placed = () => Array.from(answerEl.querySelectorAll('.word-chip'));
+  const current = () => placed().map(el => el.dataset.piece);
+
+  function syncSlots() {
+    if (!opts.slots) {
+      answerEl.classList.toggle('empty', !placed().length);
+      return;
+    }
+    answerEl.querySelectorAll('.us-slot').forEach(s => s.remove());
+    for (let k = placed().length; k < target.length; k++) {
+      const s = document.createElement('span');
+      s.className = 'us-slot';
+      s.setAttribute('aria-hidden', 'true');
+      answerEl.appendChild(s);
+    }
+  }
+
+  function refresh() {
+    const cur = current();
+    placed().forEach((el, idx) => {
+      el.classList.remove('correct-pos', 'wrong-pos');
+      if (cur.length === target.length || opts.kind === 'word') el.classList.add(cur[idx] === target[idx] ? 'correct-pos' : 'wrong-pos');
+    });
+    syncSlots();
+    if (cur.length === target.length && !solved) {
+      if (cur.every((w, k) => w === target[k])) {
+        solved = true;
+        answerEl.classList.add('solved');
+        bankEl.querySelectorAll('.word-chip').forEach(c => { c.disabled = true; });
+        box.querySelectorAll('[data-act]').forEach(b => { b.disabled = true; });
+        opts.onSolved(hintsUsed);
+      } else {
+        PuzzleKit.say(opts.say, opts.kind === 'letter' ? 'Not quite — tap a letter to send it back.' : 'Not quite — the red words are out of place.', 'bad');
+        answerEl.classList.remove('shake'); void answerEl.offsetWidth; answerEl.classList.add('shake');
+      }
+    }
+  }
+
+  function moveTo(chip, toAnswer, before) {
+    if (solved) return;
+    if (toAnswer) {
+      if (before && before.parentNode === answerEl) answerEl.insertBefore(chip, before);
+      else { const firstSlot = answerEl.querySelector('.us-slot'); answerEl.insertBefore(chip, firstSlot); }
+    } else bankEl.appendChild(chip);
+    chip.classList.remove('hinted');
+    chip.classList.add('just-moved');
+    setTimeout(() => chip.classList.remove('just-moved'), 200);
+    if (opts.say.classList.contains('bad')) PuzzleKit.say(opts.say, '', '');
+    refresh();
+  }
+
+  function makeChip(piece) {
+    const c = document.createElement('button');
+    c.type = 'button';
+    c.className = 'word-chip' + (opts.kind === 'letter' ? ' letter-tile' : '');
+    c.textContent = piece;
+    c.dataset.piece = piece;
+    c.onclick = () => moveTo(c, c.parentNode === bankEl);
+    if (typeof enableDragDrop === 'function') {
+      enableDragDrop(c, {
+        canDrag: () => !solved,
+        targets: () => [answerEl, bankEl].concat(placed()),
+        onDrop: t => {
+          if (t === bankEl) moveTo(c, false);
+          else if (t === answerEl) moveTo(c, true);
+          else if (t !== c) moveTo(c, true, t);
+        }
+      });
+    }
+    return c;
+  }
+  opts.bank.forEach(p => bankEl.appendChild(makeChip(p)));
+  syncSlots();
+
+  box.querySelector('[data-act="clear"]').onclick = () => { placed().forEach(c => bankEl.appendChild(c)); PuzzleKit.say(opts.say, '', ''); refresh(); };
+
+  // Hint: keeps what's right from the start, sends the rest back, and places the next piece.
+  box.querySelector('[data-act="hint"]').onclick = () => {
+    const cur = current();
+    let idx = 0;
+    while (idx < cur.length && cur[idx] === target[idx]) idx++;
+    if (idx >= target.length) return;
+    placed().slice(idx).forEach(c => bankEl.appendChild(c));
+    const chip = Array.from(bankEl.querySelectorAll('.word-chip')).find(c => c.dataset.piece === target[idx]);
+    hintsUsed++;
+    PuzzleKit.say(opts.say, `Hint ${hintsUsed}: ${opts.kind === 'letter' ? 'letter' : 'word'} ${idx + 1} is “${target[idx]}”.`, 'info');
+    if (chip) { answerEl.insertBefore(chip, answerEl.querySelector('.us-slot')); chip.classList.add('hinted'); }
+    refresh();
+  };
+
+  return {
+    // Keyboard play for letters: type to place, Backspace to take back.
+    typeKey(key) {
+      if (solved) return false;
+      if (key === 'Backspace') { const last = placed().pop(); if (last) moveTo(last, false); return !!last; }
+      const up = key.length === 1 ? key.toUpperCase() : '';
+      if (!up) return false;
+      const chip = Array.from(bankEl.querySelectorAll('.word-chip')).find(c => c.dataset.piece.toUpperCase() === up);
+      if (chip) { moveTo(chip, true); return true; }
+      return false;
+    }
+  };
+}
+
 GameRegistry.register({
   id: 'versebuilder',
   title: 'Rebuild the Verse',
-  sub: 'Tap the words in the right order to rebuild the verse',
+  sub: 'Tap or drag the words into the right order to rebuild the verse',
   mount(container) {
     // Only draw from verses that are fair game right now — anchored to this
     // beat's own position in the story if launched from one, so replaying
     // an earlier stop never leaks in verses read since. Same rule as
-    // Fill in the Blank.
-    const readPool = versePool();
-    const order = wgShuffle(readPool.map(v => ({ ref: v.ref, text: v.text.replace('___', v.answer) })));
-    let vi = 0, score = 0;
-    const box = document.createElement('div');
-    box.className = 'quiz-box';
-    container.appendChild(box);
+    // Fill in the Blank. A round is five verses.
+    const ROUND = 5;
+    const readPool = versePool().map(v => ({ ref: v.ref, text: v.text.replace('___', v.answer) }));
+    let order = [], vi = 0, score = 0, points = 0, timer = 0;
+    const wrap = document.createElement('div');
+    container.appendChild(wrap);
+
+    function newRound() {
+      // Shorter verses first in a round: they're friendlier on a phone.
+      order = wgShuffle(readPool).slice(0, Math.min(ROUND, readPool.length));
+      vi = 0; score = 0; points = 0;
+      render();
+    }
 
     function render() {
-      if (order.length === 0) {
-        box.innerHTML = `<div class="quiz-result">
-          <div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Nothing to unscramble yet</div>
-          <p class="hint">Read a chapter or two in the Bible tab first — this game only pulls verses from chapters you've already marked read.</p>
+      if (readPool.length === 0) {
+        wrap.innerHTML = `<div class="quiz-box quiz-result">
+          <div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Nothing to rebuild yet</div>
+          <p class="hint">Read a chapter or two first — this game only pulls verses from what you've already read.</p>
         </div>`;
         return;
       }
       if (vi >= order.length) {
-        box.innerHTML = `<div class="quiz-result"><div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Verses rebuilt</div><div class="score">${score} / ${order.length}</div></div>`;
-        box.appendChild(ArcadeUtil.makeOverlayButton('Play again', () => { vi = 0; score = 0; render(); }));
+        wrap.innerHTML = '';
+        wrap.appendChild(PuzzleKit.endCard({ id: 'versebuilder', score, total: order.length, points, label: 'Verses rebuilt', onAgain: newRound, againLabel: 'Next verses' }));
         return;
       }
       const v = order[vi];
-      const words = v.text.replace(/\./g, '').split(' ');
-      const bank = wgShuffle(words);
-      let hintsUsed = 0;
-      box.innerHTML = `<div class="quiz-progress">${v.ref}</div>
-        <div class="unscramble-answer" id="uAnswer"></div>
-        <div class="unscramble-bank" id="uBank"></div>
-        <p class="unscramble-hintcount" id="uHintCount"></p>
-        <div class="unscramble-actions">
-          <button class="secondary-btn" id="uReset" type="button">Clear</button>
-          <button class="secondary-btn" id="uHint" type="button">Hint</button>
-          <button class="primary-btn" id="uCheck" type="button">Check</button>
-        </div>
-        <p class="hint" id="uMsg"></p>`;
-      const answerEl = box.querySelector('#uAnswer');
-      const bankEl = box.querySelector('#uBank');
-      const msgEl = box.querySelector('#uMsg');
-      const hintCountEl = box.querySelector('#uHintCount');
-
-      // Reads the answer directly off the DOM (rather than a parallel array)
-      // so it can never drift out of sync with what's actually on screen,
-      // even when a verse repeats the same word more than once.
-      function currentAnswer() {
-        return Array.from(answerEl.children).map(el => el.textContent);
-      }
-
-      // Colors each placed word green if it's in the right spot, red if not —
-      // so you can see what's correct so far as you build the verse.
-      function refreshFeedback() {
-        const current = currentAnswer();
-        Array.from(answerEl.children).forEach((el, idx) => {
-          el.classList.remove('correct-pos', 'wrong-pos');
-          el.classList.add(current[idx] === words[idx] ? 'correct-pos' : 'wrong-pos');
-        });
-      }
-
-      function chip(word, fromBank) {
-        const c = document.createElement('button');
-        c.type = 'button';
-        c.className = 'word-chip';
-        c.textContent = word;
-        c.onclick = () => {
-          c.remove();
-          if (fromBank) answerEl.appendChild(chip(word, false));
-          else bankEl.appendChild(chip(word, true));
-          msgEl.textContent = '';
-          refreshFeedback();
-        };
-        return c;
-      }
-      bank.forEach(w => bankEl.appendChild(chip(w, true)));
-
-      function finishIfComplete(viaHint) {
-        const current = currentAnswer();
-        const solved = current.length === words.length && current.every((w, idx) => w === words[idx]);
-        if (!solved) return false;
-        msgEl.textContent = viaHint ? 'All filled in — nice work piecing it together!' : 'Correct!';
-        msgEl.style.color = 'var(--good)';
-        score++;
-        setTimeout(() => { vi++; render(); }, viaHint ? 1200 : 900);
-        return true;
-      }
-
-      box.querySelector('#uReset').onclick = () => { render(); };
-
-      // Hint: checks what's correct so far, left to right. If the next slot
-      // is empty or holds the wrong word, it (and anything after it) goes
-      // back to the bank, then the correct word for that slot is placed.
-      // Tapping Hint repeatedly walks the whole verse into place one word
-      // at a time.
-      box.querySelector('#uHint').onclick = () => {
-        const current = currentAnswer();
-        let idx = 0;
-        while (idx < current.length && current[idx] === words[idx]) idx++;
-        if (idx >= words.length) {
-          msgEl.textContent = "You've already got it all!";
-          msgEl.style.color = 'var(--good)';
-          return;
+      const words = v.text.replace(/\./g, '').split(' ').filter(Boolean);
+      const head = PuzzleKit.header();
+      head.set(vi, order.length, 'Verse ');
+      head.score(points + ' pts');
+      wrap.innerHTML = `<div class="quiz-box pk-card"><div class="fb-ref">${escapeText(v.ref)}</div><p class="hint vb-help">Tap the words in order, or drag them into place.</p></div>`;
+      const box = wrap.firstElementChild;
+      box.prepend(head.el);
+      const say = document.createElement('p');
+      say.className = 'pk-say';
+      say.setAttribute('aria-live', 'polite');
+      buildTilePuzzle(box, {
+        pieces: words, bank: wgShuffle(words), kind: 'word', say,
+        onSolved: hints => {
+          score++;
+          const got = Math.max(2, 10 - hints * 2);
+          points += got;
+          head.set(vi + 1, order.length, 'Verse ');
+          head.score(points + ' pts');
+          PuzzleKit.say(say, hints ? `Rebuilt! +${got} (with ${hints} hint${hints === 1 ? '' : 's'})` : `Perfect! +${got}`, 'good');
+          timer = setTimeout(() => { vi++; render(); }, 1300);
         }
-        const answerChildren = Array.from(answerEl.children);
-        for (let k = answerChildren.length - 1; k >= idx; k--) {
-          const el = answerChildren[k];
-          el.remove();
-          bankEl.appendChild(chip(el.textContent, true));
-        }
-        const correctWord = words[idx];
-        const bankChip = Array.from(bankEl.children).find(el => el.textContent === correctWord);
-        if (bankChip) bankChip.remove();
-        const placed = chip(correctWord, false);
-        placed.classList.add('hinted');
-        answerEl.appendChild(placed);
-
-        hintsUsed++;
-        hintCountEl.textContent = `Hints used: ${hintsUsed}`;
-        refreshFeedback();
-
-        if (!finishIfComplete(true)) {
-          msgEl.textContent = `Hint: word ${idx + 1} is "${correctWord}".`;
-          msgEl.style.color = 'var(--brass-deep)';
-        }
-      };
-
-      box.querySelector('#uCheck').onclick = () => {
-        if (finishIfComplete(false)) return;
-        msgEl.textContent = 'Not quite — try again, or tap Hint or Clear.';
-        msgEl.style.color = 'var(--bad)';
-      };
+      });
+      box.appendChild(say);
     }
-    render();
-    return { unmount() {} };
+    newRound();
+    return { unmount() { clearTimeout(timer); } };
   }
 });
 
@@ -864,18 +1068,16 @@ const DEFAULT_SCRAMBLE_WORDS = ['CREATION', 'GARDEN', 'SERPENT', 'PROMISE', 'COV
 GameRegistry.register({
   id: 'unscramble',
   title: 'Unscramble',
-  sub: 'Tap the letters in order to spell the word',
+  sub: 'Tap or type the letters in order to spell the word',
   mount(container) {
     // Free play: a mix of words from every unscramble the reader has finished in the Story.
     const finished = [...new Set(finishedStoryData('scrambleWords').flat())];
     const words = (typeof activeStoryBeat !== 'undefined' && activeStoryBeat && activeStoryBeat.scrambleWords && activeStoryBeat.scrambleWords.length)
       ? activeStoryBeat.scrambleWords
       : (finished.length >= 5 ? wgShuffle(finished).slice(0, 8) : DEFAULT_SCRAMBLE_WORDS);
-    const order = wgShuffle(words.slice());
-    let wi = 0, score = 0;
-    const box = document.createElement('div');
-    box.className = 'quiz-box';
-    container.appendChild(box);
+    let order = [], wi = 0, score = 0, points = 0, timer = 0, puzzle = null;
+    const wrap = document.createElement('div');
+    container.appendChild(wrap);
 
     function scrambledLetters(word) {
       let letters, tries = 0;
@@ -886,111 +1088,53 @@ GameRegistry.register({
       return letters;
     }
 
+    function newRound() { order = wgShuffle(words.slice()); wi = 0; score = 0; points = 0; render(); }
+
     function render() {
+      puzzle = null;
       if (wi >= order.length) {
-        box.innerHTML = `<div class="quiz-result"><div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Words unscrambled</div><div class="score">${score} / ${order.length}</div></div>`;
-        box.appendChild(ArcadeUtil.makeOverlayButton('Play again', () => { wi = 0; score = 0; render(); }));
+        wrap.innerHTML = '';
+        wrap.appendChild(PuzzleKit.endCard({ id: 'unscramble', score, total: order.length, points, label: 'Words unscrambled', onAgain: newRound }));
         return;
       }
       const word = order[wi];
-      const letters = scrambledLetters(word);
-      let hintsUsed = 0;
-      box.innerHTML = `<div class="quiz-progress">WORD ${wi + 1} OF ${order.length}</div>
-        <div class="unscramble-answer" id="uAnswer"></div>
-        <div class="unscramble-bank" id="uBank"></div>
-        <p class="unscramble-hintcount" id="uHintCount"></p>
-        <div class="unscramble-actions">
-          <button class="secondary-btn" id="uReset" type="button">Clear</button>
-          <button class="secondary-btn" id="uHint" type="button">Hint</button>
-          <button class="primary-btn" id="uCheck" type="button">Check</button>
-        </div>
-        <p class="hint" id="uMsg"></p>`;
-      const answerEl = box.querySelector('#uAnswer');
-      const bankEl = box.querySelector('#uBank');
-      const msgEl = box.querySelector('#uMsg');
-      const hintCountEl = box.querySelector('#uHintCount');
-
-      function currentAnswer() {
-        return Array.from(answerEl.children).map(el => el.textContent);
-      }
-
-      function refreshFeedback() {
-        const current = currentAnswer();
-        Array.from(answerEl.children).forEach((el, idx) => {
-          el.classList.remove('correct-pos', 'wrong-pos');
-          el.classList.add(current[idx] === word[idx] ? 'correct-pos' : 'wrong-pos');
-        });
-      }
-
-      function chip(letter, fromBank) {
-        const c = document.createElement('button');
-        c.type = 'button';
-        c.className = 'word-chip';
-        c.textContent = letter;
-        c.onclick = () => {
-          c.remove();
-          if (fromBank) answerEl.appendChild(chip(letter, false));
-          else bankEl.appendChild(chip(letter, true));
-          msgEl.textContent = '';
-          refreshFeedback();
-        };
-        return c;
-      }
-      letters.forEach(l => bankEl.appendChild(chip(l, true)));
-
-      function finishIfComplete(viaHint) {
-        const current = currentAnswer();
-        const solved = current.length === word.length && current.join('') === word;
-        if (!solved) return false;
-        msgEl.textContent = viaHint ? 'All filled in — nice work!' : 'Correct!';
-        msgEl.style.color = 'var(--good)';
-        score++;
-        setTimeout(() => { wi++; render(); }, viaHint ? 1200 : 900);
-        return true;
-      }
-
-      box.querySelector('#uReset').onclick = () => { render(); };
-
-      box.querySelector('#uHint').onclick = () => {
-        const current = currentAnswer();
-        let idx = 0;
-        while (idx < current.length && current[idx] === word[idx]) idx++;
-        if (idx >= word.length) {
-          msgEl.textContent = "You've already got it all!";
-          msgEl.style.color = 'var(--good)';
-          return;
+      const head = PuzzleKit.header();
+      head.set(wi, order.length, 'Word ');
+      head.score(points + ' pts');
+      wrap.innerHTML = `<div class="quiz-box pk-card"><div class="fb-ref us-len">${word.length} letters</div></div>`;
+      const box = wrap.firstElementChild;
+      box.prepend(head.el);
+      const say = document.createElement('p');
+      say.className = 'pk-say';
+      say.setAttribute('aria-live', 'polite');
+      puzzle = buildTilePuzzle(box, {
+        pieces: word.split(''), bank: scrambledLetters(word), kind: 'letter', slots: true, say,
+        onSolved: hints => {
+          score++;
+          const got = Math.max(2, 10 - hints * 3);
+          points += got;
+          head.set(wi + 1, order.length, 'Word ');
+          head.score(points + ' pts');
+          PuzzleKit.say(say, hints ? `${word}! +${got}` : `${word}! Perfect, +${got}`, 'good');
+          timer = setTimeout(() => { wi++; render(); }, 1100);
         }
-        const answerChildren = Array.from(answerEl.children);
-        for (let k = answerChildren.length - 1; k >= idx; k--) {
-          const el = answerChildren[k];
-          el.remove();
-          bankEl.appendChild(chip(el.textContent, true));
-        }
-        const correctLetter = word[idx];
-        const bankChip = Array.from(bankEl.children).find(el => el.textContent === correctLetter);
-        if (bankChip) bankChip.remove();
-        const placed = chip(correctLetter, false);
-        placed.classList.add('hinted');
-        answerEl.appendChild(placed);
-
-        hintsUsed++;
-        hintCountEl.textContent = `Hints used: ${hintsUsed}`;
-        refreshFeedback();
-
-        if (!finishIfComplete(true)) {
-          msgEl.textContent = `Hint: letter ${idx + 1} is "${correctLetter}".`;
-          msgEl.style.color = 'var(--brass-deep)';
-        }
-      };
-
-      box.querySelector('#uCheck').onclick = () => {
-        if (finishIfComplete(false)) return;
-        msgEl.textContent = 'Not quite — try again, or tap Hint or Clear.';
-        msgEl.style.color = 'var(--bad)';
-      };
+      });
+      box.appendChild(say);
+      const tip = document.createElement('p');
+      tip.className = 'hint us-help';
+      tip.textContent = 'Tap the letters in order, drag them into place, or type on a keyboard.';
+      box.appendChild(tip);
     }
-    render();
-    return { unmount() {} };
+
+    function onKey(e) {
+      if (!puzzle || !wrap.isConnected || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (e.key === 'Backspace' || /^[a-zA-Z]$/.test(e.key)) { if (puzzle.typeKey(e.key)) e.preventDefault(); }
+    }
+    window.addEventListener('keydown', onKey);
+    newRound();
+    return { unmount() { clearTimeout(timer); window.removeEventListener('keydown', onKey); } };
   }
 });
 // Memory Match pairs things that go together: a person and what they're known for, a
@@ -1013,62 +1157,99 @@ GameRegistry.register({
   title: 'Memory Match',
   sub: 'Flip two cards at a time to find the pairs that go together',
   mount(container) {
-    const pairs = memoryPairs();
-    // Each card: what it shows, and which pair it belongs to.
-    const deck = wgShuffle(pairs
-      ? pairs.flatMap((p, i) => [{ text: p[0], pair: i }, { text: p[1], pair: i }])
-      : MEMORY_MATCH_ICONS.concat(MEMORY_MATCH_ICONS).map(icon => ({ text: icon, pair: icon })));
-    let firstIdx = null, lock = false, foundCount = 0, moves = 0;
-    const hud = ArcadeUtil.makeHud();
-    hud.setStatus('Moves: 0');
-    container.appendChild(hud.el);
-    if (pairs) {
-      const tip = document.createElement('p');
-      tip.className = 'hint';
-      tip.textContent = 'Match each name or word with what goes with it.';
-      container.appendChild(tip);
-    }
-    const grid = document.createElement('div');
-    grid.className = 'memory-grid' + (pairs ? ' memory-words' : '');
-    container.appendChild(grid);
+    let tick = 0, hideTimer = 0, dealt = null;
 
-    const faceDown = c => { c.textContent = '?'; c.classList.remove('flipped'); if (pairs) c.classList.add('face-down'); };
-    const cards = deck.map((card, idx) => {
-      const c = document.createElement('button');
-      c.type = 'button';
-      c.className = 'memory-card' + (pairs ? ' word-card' : '');
-      faceDown(c);
-      c.onclick = () => flip(idx);
-      grid.appendChild(c);
-      return c;
-    });
+    function start() {
+      clearInterval(tick); clearTimeout(hideTimer);
+      container.innerHTML = '';
+      const pairs = memoryPairs();
+      // Each card: what it shows, and which pair it belongs to.
+      const deck = wgShuffle(pairs
+        ? pairs.flatMap((p, i) => [{ text: p[0], pair: i }, { text: p[1], pair: i }])
+        : MEMORY_MATCH_ICONS.concat(MEMORY_MATCH_ICONS).map(icon => ({ text: icon, pair: icon })));
+      dealt = deck;
+      const total = deck.length / 2;
+      let firstIdx = null, lock = false, foundCount = 0, moves = 0, seconds = 0, startedAt = 0;
 
-    function flip(idx) {
-      if (lock || cards[idx].classList.contains('flipped') || cards[idx].classList.contains('matched')) return;
-      cards[idx].textContent = deck[idx].text;
-      cards[idx].classList.remove('face-down');
-      cards[idx].classList.add('flipped');
-      if (firstIdx === null) { firstIdx = idx; return; }
-      moves++;
-      hud.setStatus('Moves: ' + moves);
-      if (deck[firstIdx].pair === deck[idx].pair && firstIdx !== idx) {
-        cards[firstIdx].classList.add('matched');
-        cards[idx].classList.add('matched');
-        firstIdx = null;
-        foundCount++;
-        if (foundCount === deck.length / 2) {
-          hud.setStatus(`Solved in ${moves} moves!`);
-          container.appendChild(ArcadeUtil.makeOverlayButton('Play again', () => { container.innerHTML = ''; GameRegistry.get('memorymatch').mount(container); }));
+      const hud = ArcadeUtil.makeHud();
+      container.appendChild(hud.el);
+      const head = PuzzleKit.header();
+      container.appendChild(head.el);
+      const showHud = () => {
+        hud.setScore(`Pairs ${foundCount} / ${total}`);
+        hud.setStatus(`Moves: ${moves}   ⏱ ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
+        head.set(foundCount, total, 'Pair ');
+        head.el.querySelector('.pk-row').hidden = true;
+      };
+      if (pairs) {
+        const tip = document.createElement('p');
+        tip.className = 'hint';
+        tip.style.margin = '0 0 8px';
+        tip.textContent = 'Match each name or word with what goes with it.';
+        container.appendChild(tip);
+      }
+      const grid = document.createElement('div');
+      grid.className = 'memory-grid' + (pairs ? ' memory-words' : '');
+      container.appendChild(grid);
+
+      const faceDown = c => { c.textContent = '?'; c.classList.remove('flipped'); c.classList.add('face-down'); c.setAttribute('aria-label', 'Hidden card'); };
+      const turn = c => { c.classList.remove('turning'); void c.offsetWidth; c.classList.add('turning'); };
+      const cards = deck.map((card, idx) => {
+        const c = document.createElement('button');
+        c.type = 'button';
+        c.className = 'memory-card' + (pairs ? ' word-card' : '');
+        faceDown(c);
+        c.onclick = () => flip(idx);
+        grid.appendChild(c);
+        return c;
+      });
+      showHud();
+
+      function finish() {
+        clearInterval(tick);
+        const extra = Math.max(0, moves - total);
+        const pts = Math.max(10, 100 - extra * 6 - Math.floor(seconds / 10));
+        const stars = moves <= total * 1.5 ? 3 : moves <= total * 2.2 ? 2 : 1;
+        hud.setStatus(`Solved in ${moves} moves!`);
+        grid.classList.add('all-matched');
+        const end = PuzzleKit.endCard({ id: 'memorymatch', score: pts, total: 100, points: pts, stars, scoreText: `${moves} moves`, label: 'All pairs found', note: `Time: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, onAgain: start });
+        end.classList.add('mm-end');
+        container.appendChild(end);
+        setTimeout(() => end.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 250);
+      }
+
+      function flip(idx) {
+        const c = cards[idx];
+        if (lock || c.classList.contains('flipped') || c.classList.contains('matched')) return;
+        if (!startedAt) { startedAt = Date.now(); tick = setInterval(() => { seconds = Math.floor((Date.now() - startedAt) / 1000); showHud(); }, 1000); }
+        c.textContent = deck[idx].text;
+        c.classList.remove('face-down');
+        c.classList.add('flipped');
+        c.setAttribute('aria-label', deck[idx].text);
+        turn(c);
+        if (firstIdx === null) { firstIdx = idx; return; }
+        moves++;
+        if (deck[firstIdx].pair === deck[idx].pair && firstIdx !== idx) {
+          cards[firstIdx].classList.add('matched');
+          c.classList.add('matched');
+          firstIdx = null;
+          foundCount++;
+          showHud();
+          if (foundCount === total) finish();
+        } else {
+          lock = true;
+          const a = firstIdx, b = idx;
+          cards[a].classList.add('nope'); c.classList.add('nope');
+          showHud();
+          hideTimer = setTimeout(() => {
+            cards[a].classList.remove('nope'); cards[b].classList.remove('nope');
+            faceDown(cards[a]); faceDown(cards[b]); turn(cards[a]); turn(cards[b]);
+            firstIdx = null; lock = false;
+          }, pairs ? 1100 : 750);
         }
-      } else {
-        lock = true;
-        const a = firstIdx, b = idx;
-        setTimeout(() => {
-          faceDown(cards[a]); faceDown(cards[b]);
-          firstIdx = null; lock = false;
-        }, pairs ? 1100 : 700);
       }
     }
-    return { unmount() {} };
+    start();
+    return { unmount() { clearInterval(tick); clearTimeout(hideTimer); }, _deck: () => dealt };
   }
 });

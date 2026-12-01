@@ -39,6 +39,17 @@ const StudyHelp = (() => {
 
   const searchUrl = query => 'https://www.google.com/search?q=' + enc(String(query).trim());
 
+  // What the search box searches for: the reader's words plus the passage ("what does
+  // firmament mean" -> "what does firmament mean Genesis 1:6"), unless they turned that off
+  // or already typed a reference of their own ("Romans 8", "1 John 4:8").
+  function searchQuery(text, ctx, includeRef) {
+    const q = String(text || '').trim();
+    if (!q || !includeRef || !ctx) return q;
+    const books = typeof BOOKS !== 'undefined' ? BOOKS.map(b => b[0]) : [ctx.book];
+    const ownRef = books.some(name => new RegExp('\\b' + name.replace(/ /g, '\\s*') + '\\s+\\d', 'i').test(q));
+    return ownRef ? q : `${q} ${refLabel(ctx.book, ctx.chapter, ctx.verses)}`;
+  }
+
   // ctx: { book, chapter, verses: [numbers], version }
   function links(ctx) {
     const ref = refLabel(ctx.book, ctx.chapter, ctx.verses);
@@ -127,15 +138,16 @@ const StudyHelp = (() => {
         ${links(ctx).map(l => `<a class="study-link" data-link="${l.id}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(l.label)}</strong><span>${esc(l.hint)}</span></a>`).join('')}
       </div>
       <div class="study-search">
-        <input type="text" id="studySearchInput" placeholder="Search the web&hellip;" maxlength="200" autocomplete="off">
+        <input type="text" id="studySearchInput" placeholder="Search anything&hellip;" maxlength="200" autocomplete="off">
         <button type="button" class="secondary-btn" id="studySearchBtn">Search Google</button>
       </div>
+      <label class="study-search-include"><input type="checkbox" id="studySearchInclude" checked> Include ${esc(ref)} in my search</label>
 
       ${askOn ? `<h3 class="study-h">Ask a question</h3><div id="studyAskBox"></div>` : ''}`;
 
     const input = el('studySearchInput');
     const search = () => {
-      const q = input.value.trim();
+      const q = searchQuery(input.value, state.ctx, el('studySearchInclude').checked);
       if (!q) return;
       window.open(searchUrl(q), '_blank', 'noopener,noreferrer');
     };
@@ -217,7 +229,7 @@ const StudyHelp = (() => {
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) close(); });
   }
 
-  return { slug, refLabel, searchUrl, links, chips, passageText, buildAskPayload, MAX_QUESTION, MAX_PASSAGE, open, close, isOpen, init };
+  return { slug, refLabel, searchUrl, searchQuery, links, chips, passageText, buildAskPayload, MAX_QUESTION, MAX_PASSAGE, open, close, isOpen, init };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { StudyHelp };

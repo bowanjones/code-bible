@@ -79,3 +79,31 @@ plan tables directly. Limits: 50 shared plans per person, 50 members per plan, c
 
 **Setup:** run `supabase/schema.sql` again in the Supabase SQL Editor once, to add the plan tables.
 It's safe to re-run.
+
+
+## Sending scripture and notes to a friend
+
+Friends can send each other scripture and notes inside the app, and talk about them:
+
+- **A verse or passage:** select verses while reading, tap **Share**, then **Send to a friend in
+  Code Bible**. Or, in the Friends tab, pick verses under "Share a scripture" and tap **Send to a
+  friend**.
+- **Your notes on a chapter:** in the notes, tap **PDF & share**, then **Send to a friend in Code
+  Bible**. This sends a copy of the notes as they are now (unlike the Private/Friends switch, which
+  keeps a live copy).
+- Pick one or more friends and add a comment if you like (up to 1,000 characters).
+- **Friends tab > Shared with friends** lists everything you've sent and been sent, newest first.
+  Each has **Open in Bible** and a **comment thread** for the two of you. A red dot on the Friends
+  tab, and on the share, marks anything new: a new share, or a reply.
+- **Hide** removes a share from your own list. When both people have hidden it, it is deleted.
+
+Privacy and safety: only **accepted friends** can send to each other, see a share, or comment. If
+you stop being friends, your shares disappear for both of you. As with shared notes, the browser
+can't touch the tables (`scripture_shares`, `share_comments`); everything goes through checked
+functions in `supabase/schema.sql` (`share_send`, `shares_inbox`, `share_comment_add`, ...).
+Limits: 200 shares and 300 comments a day per person, comments up to 1,000 characters.
+
+**Setup:** run `supabase/schema.sql` again in the Supabase SQL Editor once (it is safe to re-run),
+to add the two new tables and their functions. Then check it with two accounts: send a verse from
+one, see it (with the dot) on the other, reply, and check that a third account that isn't a friend
+can't send to either of them.
