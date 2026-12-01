@@ -1,5 +1,5 @@
-// Exodus Escape's rules (ExodusEscapeLogic in js/games/runner.js), including a bot that
-// proves the run to the far shore can be finished. See docs/ADDING_A_GAME.md.
+// Exodus Escape's rules (ExodusEscapeLogic in js/games/runner.js), including a bot that proves
+// the far shore can be reached. See docs/ADDING_A_GAME.md.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp } = require('./helpers/load');
@@ -10,100 +10,135 @@ const { ExodusEscapeLogic: L, GameRegistry, ArcadeUtil } = loadApp(
 );
 const C = L.CFG;
 const seeded = ArcadeUtil.seeded;
-const run = (s, seconds, dt = 1 / 60, each) => { const ev = []; for (let t = 0; t < seconds && !s.over; t += dt) { if (each) each(s); ev.push(...L.step(s, dt)); } return ev; };
+const run = (s, seconds, dt = 1 / 60) => { const ev = []; for (let t = 0; t < seconds && !s.over; t += dt) ev.push(...L.step(s, dt)); return ev; };
+const clone = s => { const c = JSON.parse(JSON.stringify(Object.assign({}, s, { rng: null }))); c.rng = () => 0.99; return c; };
+const bad = ev => ev.includes('stumble') || ev.includes('crash') || ev.includes('caught');
+const fresh = () => { const s = L.newState(seeded(1)); s.started = true; s.nextRow = 1e9; return s; };
 
-// Jumps (and holds) when the next obstacle is close enough to clear it at the current speed.
+// Looks ahead a second on a copy of the game for each choice, and takes the first that's safe.
 function bot(s) {
-  const o = L.nextObstacle(s);
-  if (!o) return;
-  const gap = o.x - (C.px + C.pw / 2);
-  if (s.onGround && gap > 0 && gap < s.speed * 0.2 + 8) L.press(s);
-  if (!s.onGround && s.vy > 0) L.release(s);
+  if (s.over) return;
+  for (const mv of [null, 'left', 'right', 'up', 'down', 'left,left', 'right,right']) {
+    const c = clone(s);
+    c.nextRow = 1e9;                                      // don't let the copy invent new rows
+    if (mv) mv.split(',').forEach(m => L.input(c, m));
+    if (!bad(run(c, 0.9))) { if (mv) mv.split(',').forEach(m => L.input(s, m)); return; }
+  }
 }
 
 test('Exodus Escape is registered as a real, finished game', () => {
   const g = GameRegistry.get('runner');
   assert.ok(g);
   assert.equal(g.title, 'Exodus Escape');
-  assert.ok(!g.stub, 'runner is still marked as a stub');
+  assert.ok(!g.stub);
 });
 
-test('nothing moves until the first tap', () => {
+test('three lanes: left and right move one lane, and stop at the walls of water', () => {
   const s = L.newState(seeded(1));
-  assert.deepEqual(run(s, 2), []);
+  L.input(s, 'left'); assert.equal(s.lane, -1);
+  L.input(s, 'left'); assert.equal(s.lane, -1);
+  L.input(s, 'right'); L.input(s, 'right'); L.input(s, 'right');
+  assert.equal(s.lane, 1);
+  assert.equal(s.started, true);
+});
+
+test('nothing moves before the first swipe', () => {
+  const s = L.newState(seeded(1));
+  run(s, 2);
   assert.equal(s.dist, 0);
 });
 
-test('a jump rises and lands; letting go early makes a shorter jump', () => {
-  const full = L.newState(seeded(1)), short = L.newState(seeded(1));
-  L.press(full); L.press(short);
-  let peakFull = C.ground, peakShort = C.ground;
-  for (let i = 0; i < 60; i++) {
-    if (i === 2) L.release(short);
-    L.step(full, 1 / 60); L.step(short, 1 / 60);
-    full.obstacles = []; short.obstacles = [];
-    peakFull = Math.min(peakFull, full.y); peakShort = Math.min(peakShort, short.y);
-  }
-  assert.ok(peakFull < C.ground - 90, 'a held jump should clear the tall stones easily');
-  assert.ok(peakShort > peakFull + 30, 'a tap should be a smaller hop');
-  assert.ok(full.onGround && short.onGround, 'both should have landed within a second');
+test('jumping clears driftwood; standing still stumbles over it', () => {
+  const s = fresh();
+  s.obstacles.push({ z: 3, lane: 0, kind: 'low', look: 0 });
+  L.input(s, 'up');
+  const ev = run(s, 1);
+  assert.ok(!ev.includes('stumble'));
+  assert.ok(ev.includes('jumped'));
+  const t = fresh();
+  t.obstacles.push({ z: 3, lane: 0, kind: 'low', look: 0 });
+  assert.ok(run(t, 1).includes('stumble'));
+  assert.ok(t.chase > 0.35);
 });
 
-test('running into an obstacle is a stumble: the chariots gain, then fall back', () => {
-  const s = L.newState(seeded(2));
-  L.press(s); L.release(s);
-  run(s, 0.6);
-  s.obstacles = [{ kind: 'rock', x: C.px + 4, w: 28, h: 22, hit: false }];
-  const before = s.pursuit;
-  const ev = L.step(s, 1 / 60);
-  assert.ok(ev.includes('hit'));
-  assert.ok(s.pursuit > before + 30);
-  s.obstacles = [];
-  const after = s.pursuit;
-  run(s, 3, 1 / 60, st => { st.obstacles = []; });
-  assert.ok(s.pursuit < after, 'running clean lets you pull away');
+test('sliding goes under the spray', () => {
+  const s = fresh();
+  s.obstacles.push({ z: 3, lane: 0, kind: 'high' });
+  L.input(s, 'down');
+  const ev = run(s, 0.5);
+  assert.ok(!ev.includes('stumble'));
+  assert.ok(ev.includes('slid'));
 });
 
-test('three stumbles in a row and the chariots catch you', () => {
-  const s = L.newState(seeded(3));
-  L.press(s); L.release(s);
-  let ev = [];
-  for (let i = 0; i < 3; i++) {
-    s.invuln = 0;
-    s.obstacles = [{ kind: 'rock', x: C.px - 5, w: 28, h: 22, hit: false }];
-    s.y = C.ground; s.onGround = true;
-    ev = ev.concat(L.step(s, 1 / 60));
-  }
-  assert.ok(ev.includes('caught'));
+test('running into a boulder is the end; going round it is fine', () => {
+  const s = fresh();
+  s.obstacles.push({ z: 3, lane: 0, kind: 'block', look: 0 });
+  assert.ok(run(s, 1).includes('crash'));
   assert.equal(s.over, true);
-  assert.equal(s.won, false);
+  const t = fresh();
+  t.obstacles.push({ z: 4, lane: 0, kind: 'block', look: 0 });
+  L.input(t, 'right');
+  assert.ok(!bad(run(t, 1)));
 });
 
-test('obstacles are always far enough apart to land and jump again', () => {
-  let checked = 0;
-  for (let seed = 1; seed <= 20; seed++) {
-    const s = L.newState(seeded(seed));
-    L.press(s);
-    run(s, 50, 1 / 30, st => {
-      st.pursuit = 0; st.invuln = 99;
-      for (let i = 1; i < st.obstacles.length; i++) {
-        const gap = st.obstacles[i].x - (st.obstacles[i - 1].x + st.obstacles[i - 1].w);
-        assert.ok(gap >= C.speed0 * 0.78 + 70 - 1, `seed ${seed}: a gap of only ${gap.toFixed(0)}px`);
-        checked++;
-      }
-    });
-  }
-  assert.ok(checked > 100, 'two obstacles should often be on screen together');
+test('two stumbles close together and the chariots catch you', () => {
+  const s = fresh();
+  s.obstacles.push({ z: 2, lane: 0, kind: 'low', look: 0 }, { z: 14, lane: 0, kind: 'high' });
+  const ev = run(s, 2);
+  assert.ok(ev.includes('caught'));
+  assert.equal(s.cause, 'caught');
 });
 
-test('a careful runner reaches the far shore and wins', () => {
-  for (let seed = 1; seed <= 12; seed++) {
-    const s = L.newState(seeded(seed));
-    L.press(s); L.release(s);
-    const ev = run(s, 140, 1 / 60, bot);
-    assert.equal(s.won, true, `seed ${seed}: the bot was ${s.cause} at ${L.meters(s)} m after ${s.hits} hits`);
-    assert.ok(ev.includes('win'));
-    assert.ok(L.score(s) >= C.goal + C.winBonus);
-    assert.ok(s.stage === C.stages.length - 1, 'all the scenery stages were passed');
+test('jewels are picked up in your lane, and high ones by jumping', () => {
+  const s = fresh();
+  s.jewels.push({ z: 2, lane: 0, h: 0, gold: false }, { z: 3, lane: 1, h: 0, gold: true }, { z: 6, lane: 0, h: 1.6, gold: true });
+  run(s, 0.25);
+  assert.equal(s.jewelCount, 1);
+  L.input(s, 'up');
+  run(s, 0.5);
+  assert.equal(s.jewelCount, 2);
+  assert.equal(s.score, C.jewelValue + C.jewelValue * 3);
+});
+
+test('the path speeds up the further you run', () => {
+  const s = fresh();
+  run(s, 30);
+  assert.ok(s.speed > C.startSpeed + 2, `speed ${s.speed}`);
+  assert.ok(s.speed <= C.maxSpeed);
+});
+
+test('every row leaves a way through (no wall of three boulders)', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const t = L.newState(seeded(seed));
+    t.started = true;
+    run(t, 0.01);
+    const rows = {};
+    t.obstacles.forEach(o => { (rows[o.z.toFixed(3)] = rows[o.z.toFixed(3)] || []).push(o); });
+    Object.values(rows).forEach(r => assert.ok(r.filter(o => o.kind === 'block').length < 3));
   }
+});
+
+test('achievements unlock as you go', () => {
+  const s = fresh();
+  s.jewels.push({ z: 1, lane: 0, h: 0 });
+  const ev = run(s, 0.2);
+  assert.ok(ev.includes('ach:first-jewel'));
+  s.dist = 249;
+  assert.ok(run(s, 0.2).includes('ach:m250'));
+  assert.ok(L.ACHIEVEMENTS.length >= 8);
+});
+
+test('a careful runner reaches the far shore', () => {
+  let wins = 0;
+  for (let seed = 1; seed <= 4; seed++) {
+    const s = L.newState(seeded(seed));
+    L.input(s, 'left'); L.input(s, 'right');
+    for (let t = 0; t < 240 && !s.over; t += 1 / 60) {
+      if (Math.round(t * 60) % 4 === 0) bot(s);
+      L.step(s, 1 / 60);
+    }
+    if (s.won) wins++;
+    else console.log(`seed ${seed}: ${s.cause} at ${Math.round(s.dist)} m`);
+  }
+  assert.ok(wins >= 3, `only ${wins} of 4 bot runs reached the shore`);
 });

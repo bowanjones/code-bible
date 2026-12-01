@@ -1113,3 +1113,71 @@ textarea.sh-comment{min-height:80px;}
 @keyframes cdFill{to{opacity:.18;}}
 .cd-done circle{transition:fill .2s ease;}
 @media (prefers-reduced-motion:reduce){ .cd-ring,.pk-star,.memory-card.turning,.pk-card{animation:none !important;} .pk-star{transform:none;} }
+
+/* Arcade stage hugs its canvas, so banners centre on the playing field and never touch the screen edge */
+.arcade-stage{width:fit-content; max-width:100%; margin-left:auto; margin-right:auto;}
+.arcade-banner{width:max-content; max-width:calc(100% - 32px); box-sizing:border-box; border-radius:16px; line-height:1.3; font-size:13.5px; white-space:normal;}
+
+/* Exodus Escape: four compact buttons and the achievements list */
+.runner-controls{display:grid; grid-template-columns:repeat(4,1fr); gap:6px; max-width:360px; margin:8px auto 0;}
+.runner-controls button{min-height:46px;}
+.runner-ach-btn{display:block; margin:8px auto 0;}
+.runner-ach-list{display:grid; gap:6px; max-width:360px; margin:8px auto 0;}
+.runner-ach{display:flex; gap:10px; align-items:center; padding:8px 10px; border-radius:10px; border:1px solid var(--line); background:var(--parchment-raised); opacity:.6;}
+.runner-ach.got{opacity:1; border-color:var(--brass);}
+.runner-ach span{font-size:20px;}
+.runner-ach small{display:block; color:var(--ink-faint); font-size:12px;}
+/* The banner is centred with translateX(-50%); its own entrance keeps that (popIn would reset it and push it off the right edge) */
+.arcade-banner{animation:bannerIn .3s ease;}
+@keyframes bannerIn{from{opacity:0; transform:translate(-50%,-6px) scale(.94);} to{opacity:1; transform:translate(-50%,0);}}
+
+/* Jericho March */
+.jm-controls{display:grid; grid-template-columns:1fr 1fr; gap:8px; max-width:360px; margin:8px auto 0; position:relative; -webkit-user-select:none; user-select:none;}
+.jm-btn{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; min-height:64px; border-radius:14px; border:1.5px solid var(--line-strong); background:var(--parchment-raised); color:var(--ink); font-weight:800; font-size:16px; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; transition:transform .08s ease, background .15s ease;}
+.jm-btn span{font-size:22px; line-height:1;}
+.jm-btn small{font-size:10.5px; font-weight:600; color:var(--ink-faint);}
+.jm-march{border-color:#7a5a3a;}
+.jm-blow{border-color:#d6a53a; background:color-mix(in srgb, #d6a53a 14%, var(--parchment-raised));}
+.jm-btn.hit{animation:jmHit .18s ease;}
+@keyframes jmHit{50%{transform:scale(.94);}}
+.jm-shout{grid-column:1 / -1; min-height:46px; flex-direction:row; gap:8px; opacity:.55; border-style:dashed;}
+.jm-shout small{margin-left:4px;}
+.jm-shout.ready{opacity:1; border-style:solid; border-color:#c0392b; background:#c0392b; color:#fff; animation:jmPulse .7s ease-in-out infinite;}
+.jm-shout.ready small{color:rgba(255,255,255,.85);}
+@keyframes jmPulse{50%{transform:scale(1.04); box-shadow:0 0 0 6px rgba(192,57,43,.25);}}
+.jm-controls.off .jm-march,.jm-controls.off .jm-blow{opacity:.5;}
+.jm-mute{position:absolute; right:0; top:-46px; width:36px; height:36px; border-radius:50%; border:1px solid var(--line); background:var(--parchment-raised); font-size:16px; cursor:pointer;}
+.jm-panel{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:14px; background:rgba(20,26,36,.45); border-radius:12px; z-index:3; animation:popIn .25s ease;}
+.jm-card{width:100%; max-width:320px; max-height:100%; overflow:auto; background:var(--parchment-raised); color:var(--ink); border-radius:14px; padding:16px; box-shadow:0 12px 30px rgba(0,0,0,.25); text-align:center;}
+.jm-card h3{margin:2px 0 6px; font-family:'Source Serif 4',serif; font-size:20px;}
+.jm-card p{margin:6px 0; font-size:14px; line-height:1.45;}
+.jm-kicker{font-size:11.5px !important; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--brass-deep);}
+.jm-note{background:var(--brass-tint); border-radius:8px; padding:6px 8px;}
+.jm-slots{list-style:none; padding:0; margin:10px 0; display:grid; gap:5px; text-align:left;}
+.jm-slots li{display:flex; align-items:center; gap:8px; min-height:34px; padding:4px 8px; border:1.5px dashed var(--line-strong); border-radius:9px; font-size:13.5px; font-weight:600;}
+.jm-slots li span{display:inline-flex; width:20px; height:20px; border-radius:50%; align-items:center; justify-content:center; background:var(--line); font-size:11px;}
+.jm-slots li.filled{border-style:solid; border-color:var(--good); background:var(--good-tint); animation:wsPop .25s ease;}
+.jm-slots li.filled span{background:var(--good); color:#fff;}
+.jm-pieces{display:grid; grid-template-columns:1fr 1fr; gap:6px;}
+.jm-piece{display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 4px; min-height:56px; border-radius:10px; border:1.5px solid var(--line-strong); background:var(--input-bg); color:var(--ink); font-size:12.5px; font-weight:700; cursor:pointer;}
+.jm-piece span{font-size:20px;}
+.jm-piece.used{opacity:.3;}
+.jm-piece.shake{animation:wsMiss .35s ease; border-color:var(--bad);}
+.jm-msg{min-height:18px; color:var(--brass-deep); font-size:12.5px !important;}
+.jm-days{display:flex; justify-content:center; gap:5px; margin:6px 0;}
+.jm-days span{width:24px; height:24px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:800; background:var(--line); color:var(--ink-faint);}
+.jm-days span.done{background:#d6a53a; color:#fff;}
+.jm-days span.now{background:#8a6420; color:#fff; box-shadow:0 0 0 3px var(--brass-tint);}
+.jm-card{padding:12px 12px 10px;}
+.jm-card h3{font-size:18px; margin:0 0 2px;}
+.jm-slots{grid-template-columns:repeat(4,1fr); gap:4px; margin:8px 0;}
+.jm-slots li{flex-direction:column; justify-content:center; gap:1px; min-height:52px; padding:3px 2px; text-align:center; font-size:10.5px; line-height:1.15;}
+.jm-slots li b{font-size:17px; font-weight:400;}
+.jm-slots li em{font-style:normal; color:var(--ink-faint); font-size:10px;}
+.jm-slots li.filled em{color:var(--good); font-weight:700;}
+.jm-piece{min-height:50px; padding:6px 4px; font-size:12px;}
+.jm-controls{grid-template-columns:1fr 1fr 44px;}
+.jm-march{grid-column:1;} .jm-blow{grid-column:2 / 4;}
+.jm-shout{grid-column:1 / 3;}
+.jm-mute{position:static; grid-column:3; width:44px; height:46px; border-radius:12px;}
+.jm-panel{padding:8px;} .jm-card p{margin:4px 0;}

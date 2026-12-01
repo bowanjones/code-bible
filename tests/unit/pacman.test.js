@@ -23,7 +23,8 @@ test('the maze is a closed, symmetric rectangle', () => {
   L.MAP.forEach((row, y) => {
     assert.equal(row.length, C.COLS, `row ${y} is the wrong width`);
     if (y === 0 || y === C.ROWS - 1) assert.match(row, /^#+$/);
-    assert.equal(row[0], '#'); assert.equal(row[C.COLS - 1], '#');
+    if (y !== L.TUNNEL) { assert.equal(row[0], '#'); assert.equal(row[C.COLS - 1], '#'); }
+    else assert.ok(row[0] !== '#' && row[C.COLS - 1] !== '#', 'the tunnel is open at both ends');
     const mirror = row.replace('P', '.').split('').reverse().join('');
     assert.equal(mirror, row.replace('P', '.'), `row ${y} is not symmetric`);
   });
@@ -124,4 +125,27 @@ test('a wandering gatherer lasts a while and scores (the hazards are fair)', () 
     total += s.score;
   }
   assert.ok(total > 500, `random play should still gather plenty (got ${total})`);
+});
+
+test('the side tunnel takes you out one edge and in at the other', () => {
+  const s = L.newState(seeded(1));
+  calm(s);
+  s.started = true;
+  Object.assign(s.player, { x: 1, y: L.TUNNEL, dir: 'left', want: 'left', t: 0, moving: true });
+  run(s, 0.5);
+  assert.ok(s.player.x >= C.COLS - 2, `should come out on the right (x=${s.player.x})`);
+  assert.equal(s.player.y, L.TUNNEL);
+  Object.assign(s.player, { x: C.COLS - 2, dir: 'right', want: 'right', t: 0, moving: true });
+  run(s, 0.5);
+  assert.ok(s.player.x <= 1, `and back out on the left (x=${s.player.x})`);
+});
+
+test('a hazard across the tunnel seam still catches you', () => {
+  const s = L.newState(seeded(1));
+  s.started = true;
+  Object.assign(s.player, { x: 0, y: L.TUNNEL, t: 0, moving: false });
+  const h = s.hazards[0];
+  Object.assign(h, { inDen: false, fright: false, x: C.COLS - 1, y: L.TUNNEL, dir: 'right', t: 0.6 });
+  s.hazards.slice(1).forEach(x => { x.inDen = true; x.wait = 1e9; });
+  assert.ok(run(s, 0.1).includes('bitten'));
 });

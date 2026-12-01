@@ -21,7 +21,7 @@ const MannaMazeLogic = (() => {
     '#o##.#...#.##o#',
     '#.............#',
     '#.##.#####.##.#',
-    '#.............#',
+    '...............',          // the tunnel: walk off one side, come in the other
     '####.##-##.####',
     '#....#SSS#....#',
     '####.#####.####',
@@ -51,7 +51,14 @@ const MannaMazeLogic = (() => {
     return ch;
   }));
 
-  const wall = (x, y) => y < 0 || y >= ROWS || x < 0 || x >= COLS || '#S-'.includes(BASE[y][x]);
+  // Row TUNNEL is open at both side edges: leaving one side brings you in at the other.
+  const TUNNEL = 6;
+  const wrapX = x => (x + COLS) % COLS;
+  const wall = (x, y) => {
+    if (y < 0 || y >= ROWS) return true;
+    if (x < 0 || x >= COLS) { if (y !== TUNNEL) return true; x = wrapX(x); }
+    return '#S-'.includes(BASE[y][x]);
+  };
 
   function newState(rng) {
     const s = {
@@ -90,7 +97,7 @@ const MannaMazeLogic = (() => {
     p.want = dir;
     if (p.moving && dir === OPP[p.dir]) {               // turning right round is instant
       const d = DIRS[p.dir];
-      p.x += d[0]; p.y += d[1]; p.t = 1 - p.t; p.dir = dir;
+      p.x = wrapX(p.x + d[0]); p.y += d[1]; p.t = 1 - p.t; p.dir = dir;
     }
   }
 
@@ -106,7 +113,7 @@ const MannaMazeLogic = (() => {
       s.score += 50;
       s.power = Math.max(2.5, CFG.power - (s.day - 1) * 0.6);
       s.combo = 0;
-      s.hazards.forEach(h => { if (!h.inDen) { h.fright = true; if (h.t > 0) { const d = DIRS[h.dir]; h.x += d[0]; h.y += d[1]; h.t = 1 - h.t; h.dir = OPP[h.dir]; } } });
+      s.hazards.forEach(h => { if (!h.inDen) { h.fright = true; if (h.t > 0) { const d = DIRS[h.dir]; h.x = wrapX(h.x + d[0]); h.y += d[1]; h.t = 1 - h.t; h.dir = OPP[h.dir]; } } });
       ev.push('power');
     }
     if (s.quail && p.x === s.quail.x && p.y === s.quail.y) { s.score += 500; s.quail = null; ev.push('quail'); }
@@ -121,7 +128,7 @@ const MannaMazeLogic = (() => {
     p.t += CFG.speed * dt;
     while (p.t >= 1) {
       const d = DIRS[p.dir];
-      p.x += d[0]; p.y += d[1]; p.t -= 1;
+      p.x = wrapX(p.x + d[0]); p.y += d[1]; p.t -= 1;
       eatAt(s, ev);
       if (p.want && p.want !== p.dir && open(p.x, p.y, p.want)) p.dir = p.want;
       if (!open(p.x, p.y, p.dir)) { p.t = 0; p.moving = false; break; }
@@ -155,7 +162,7 @@ const MannaMazeLogic = (() => {
     if (h.t === 0 || !open(h.x, h.y, h.dir)) { h.dir = chooseDir(s, h); h.t = 0; }
     while (h.t >= 1) {
       const d = DIRS[h.dir];
-      h.x += d[0]; h.y += d[1]; h.t -= 1;
+      h.x = wrapX(h.x + d[0]); h.y += d[1]; h.t -= 1;
       h.dir = chooseDir(s, h);
       if (!open(h.x, h.y, h.dir)) { h.t = 0; break; }
     }
@@ -189,7 +196,8 @@ const MannaMazeLogic = (() => {
     for (const h of s.hazards) {
       if (h.inDen) continue;
       const hp = pos(h);
-      if (Math.abs(hp.x - pp.x) + Math.abs(hp.y - pp.y) < CFG.catchDist) {
+      const dx = Math.abs(hp.x - pp.x);
+      if (Math.min(dx, COLS - dx) + Math.abs(hp.y - pp.y) < CFG.catchDist) {
         if (h.fright) {
           s.combo++;
           s.score += 100 * Math.pow(2, s.combo);
@@ -211,14 +219,14 @@ const MannaMazeLogic = (() => {
     while (q.length) {
       const c = q.shift();
       Object.keys(DIRS).forEach(d => {
-        const nx = c.x + DIRS[d][0], ny = c.y + DIRS[d][1];
+        const nx = wrapX(c.x + DIRS[d][0]), ny = c.y + DIRS[d][1];
         if (!wall(nx, ny) && !seen.has(nx + ',' + ny)) { seen.add(nx + ',' + ny); q.push({ x: nx, y: ny }); }
       });
     }
     return seen;
   }
 
-  return { CFG, MAP, DIRS, START, newState, steer, step, pos, wall, reachable };
+  return { CFG, MAP, DIRS, START, TUNNEL, newState, steer, step, pos, wall, reachable };
 })();
 
 GameRegistry.register({
@@ -307,13 +315,19 @@ GameRegistry.register({
       }
     }
 
+    function drawTunnel(now) {                                   // soft arrows at the two tunnel mouths
+      const y = L.TUNNEL * CELL + CELL / 2, a = 0.35 + Math.sin(now / 400) * 0.15;
+      ctx.fillStyle = colors.dark ? `rgba(255,255,255,${a})` : `rgba(140,100,35,${a})`;
+      [[5, -1], [W - 5, 1]].forEach(([x, d]) => { ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + d * 5, y); ctx.lineTo(x, y + 6); ctx.closePath(); ctx.fill(); });
+    }
+
     function drawItems(now) {
       for (let y = 0; y < C.ROWS; y++) {
         for (let x = 0; x < C.COLS; x++) {
           const v = state.grid[y][x], cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2;
           if (v === 1) {                                   // a flake of manna, white like coriander seed
             ctx.fillStyle = '#fffdf2';
-            ctx.beginPath(); ctx.arc(cx, cy, 3.6, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
             ctx.strokeStyle = colors.dark ? 'rgba(255,255,255,0.55)' : 'rgba(140,100,35,0.9)'; ctx.lineWidth = 1.4; ctx.stroke();
           } else if (v === 2) {                            // the bronze serpent on a pole
             const glow = 0.6 + Math.sin(now / 220) * 0.3;
@@ -364,7 +378,9 @@ GameRegistry.register({
       }
       const p = L.pos(h);
       const cx = p.x * CELL + CELL / 2, cy = p.y * CELL + CELL / 2;
-      drawBody(h, cx, cy, now, 1);
+      drawBody(h, cx, cy, now, 1.15);
+      if (cx < CELL) drawBody(h, cx + W, cy, now, 1.15);           // half-way through the tunnel: show both ends
+      if (cx > W - CELL) drawBody(h, cx - W, cy, now, 1.15);
     }
 
     function drawBody(h, cx, cy, now, scale) {
@@ -402,9 +418,12 @@ GameRegistry.register({
     function draw(now, dt) {
       if (!colors || (colorAge += dt) > 1) { readColors(); colorAge = 0; }
       drawMaze();
+      drawTunnel(now);
       drawItems(now);
       state.hazards.forEach(h => drawHazard(h, now));
       drawPlayer(now);
+      const px = L.pos(state.player).x;                       // half-way through the tunnel: show him at both ends
+      if (px < 0.5 || px > C.COLS - 1.5) { ctx.save(); ctx.translate(px < 0.5 ? W : -W, 0); drawPlayer(now); ctx.restore(); }
       for (let i = pops.length - 1; i >= 0; i--) {
         const p = pops[i]; p.life -= dt; p.y -= 24 * dt;
         if (p.life <= 0) { pops.splice(i, 1); continue; }

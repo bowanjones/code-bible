@@ -1,159 +1,196 @@
 // runner.js
-// "Exodus Escape" — run from Egypt to the far shore of the Red Sea with Pharaoh's
-// chariots close behind.
-// “But the children of Israel walked upon dry land in the midst of the sea; and the
-// waters were a wall unto them on their right hand, and on their left.” (Exodus 14:29)
+// "Exodus Escape": run the dry path through the Red Sea, three lanes wide, with Pharaoh's
+// chariots behind you. “And the children of Israel went into the midst of the sea upon the dry
+// ground: and the waters were a wall unto them on their right hand, and on their left.”
+// (Exodus 14:22)
 //
-// Tap (or press Space) to jump; hold for a higher jump. Every stumble lets the chariots
-// gain on you, and they fall back while you run clean. Gather the jewels of silver and
-// gold the Egyptians gave (Exodus 12:35). Reach the far shore to win.
+// The path runs away from you into the sea, between two walls of water. Swipe (or use the
+// arrow keys or the buttons) left and right to change lanes, up to jump, and down to slide.
+//   - Driftwood and rocks lie low across a lane: jump them.
+//   - Spray arches over a lane from the wall of water: slide under it.
+//   - Coral and boulders fill a lane: change lanes.
+// Gather jewels of silver and gold as you go (Exodus 12:35). Stumbling lets the chariots close
+// in; stumble again while they're close (or run into a boulder) and they catch you. The path
+// speeds up as you go, and reaching the far shore wins. Achievements pop up along the way.
 //
-// Built like Flappy Dove (see docs/ADDING_A_GAME.md):
-//   1. ExodusEscapeLogic: the rules. No DOM, no canvas, so it is unit-tested in Node
-//      (tests/unit/runner.test.js), with a bot that proves the run can be finished.
-//   2. The registered game below: draws the state on a canvas and wires up input.
+// Built like Flappy Dove (see docs/ADDING_A_GAME.md): ExodusEscapeLogic holds the rules and is
+// tested in Node (tests/unit/runner.test.js); the registered game draws it.
 
 const ExodusEscapeLogic = (() => {
   const CFG = Object.freeze({
-    W: 360, H: 400,
-    ground: 330,                  // y of the path the runner stands on
-    px: 78, pw: 20, ph: 36,       // the runner's x, width and height
-    gravity: 2100,
-    jumpV: -680,                  // a held jump
-    cutV: -380,                   // letting go early cuts the jump to this speed
-    speed0: 215, speedMax: 365, accel: 5.5,
-    pxPerMeter: 10,
-    goal: 1500,                   // metres to the far shore
-    stages: [                     // where the scenery changes (metres)
-      { at: 0, name: 'Goshen' },
-      { at: 450, name: 'The wilderness' },
-      { at: 950, name: 'The Red Sea parts!' },
-      { at: 1400, name: 'The far shore is near' }
-    ],
-    pursuit0: 30, pursuitDecay: 3.2, pursuitHit: 34,
-    stumble: 0.55, invuln: 1.1,
-    jewelValue: 25, winBonus: 500
+    goal: 2000,                           // metres to the far shore
+    startSpeed: 12, maxSpeed: 25, rampEvery: 110,   // m/s, and +1 m/s per rampEvery metres
+    jumpV: 9.2, gravity: 26,              // jump height in metres-ish units
+    slideTime: 0.65, laneTime: 0.14,
+    clearJump: 0.55,                      // how high you must be to clear a low obstacle
+    hitZ: 0.7,                            // an obstacle hits within this many metres
+    spawnAhead: 70,
+    chaseStumble: 0.55, chaseDecay: 0.06, // how far the chariots close in, and fall back each second
+    jewelValue: 10
   });
-  const TYPES = {
-    rock: { w: 28, h: 22 },
-    pair: { w: 58, h: 22 },
-    tall: { w: 24, h: 44 },
-    pot:  { w: 22, h: 30 }
-  };
+  const ACHIEVEMENTS = [
+    { id: 'first-jewel', name: 'First jewel', desc: 'Pick up a jewel' },
+    { id: 'm250', name: 'Into the sea', desc: 'Run 250 m' },
+    { id: 'jumper', name: 'Over it', desc: 'Jump 10 obstacles' },
+    { id: 'slider', name: 'Under the spray', desc: 'Slide under 10 arches of spray' },
+    { id: 'jewels25', name: 'Silver and gold', desc: 'Gather 25 jewels in one run' },
+    { id: 'escape', name: 'Close call', desc: 'Shake off the chariots after a stumble' },
+    { id: 'm1000', name: 'Halfway', desc: 'Run 1000 m' },
+    { id: 'clean500', name: 'Sure-footed', desc: 'Run 500 m without a stumble' },
+    { id: 'shore', name: 'Dry ground', desc: 'Reach the far shore' },
+    { id: 'jewels75', name: 'Treasure of Egypt', desc: 'Gather 75 jewels in one run' }
+  ];
 
   function newState(rng) {
-    const s = {
+    return {
       cfg: CFG, rng: rng || Math.random,
+      lane: 0, laneX: 0, y: 0, vy: 0, slide: 0,
+      dist: 0, speed: CFG.startSpeed, t: 0,
       started: false, over: false, won: false, cause: null,
-      y: CFG.ground, vy: 0, onGround: true, holding: false,
-      dist: 0, speed: CFG.speed0, t: 0,
-      pursuit: CFG.pursuit0, stumble: 0, invuln: 0, hits: 0,
-      jewels: 0, stage: 0,
-      obstacles: [], gems: [], nextSpawn: CFG.W + 160
+      obstacles: [], jewels: [], nextRow: 30,
+      chase: 0.35, stumbleT: -99, cleanSince: 0,
+      jewelCount: 0, score: 0, jumps: 0, slides: 0, got: {}
     };
-    return s;
   }
 
-  const meters = s => Math.floor(s.dist / CFG.pxPerMeter);
-  const score = s => meters(s) + s.jewels * CFG.jewelValue + (s.won ? CFG.winBonus : 0);
+  const onGround = s => s.y <= 0.0001;
 
-  function press(s) {
+  function input(s, dir) {
     if (s.over) return false;
     s.started = true;
-    s.holding = true;
-    if (s.onGround) { s.vy = CFG.jumpV; s.onGround = false; return true; }
+    if (dir === 'left' && s.lane > -1) { s.lane--; return true; }
+    if (dir === 'right' && s.lane < 1) { s.lane++; return true; }
+    if (dir === 'up' && onGround(s)) { s.vy = CFG.jumpV; s.slide = 0; return true; }
+    if (dir === 'down') {
+      if (!onGround(s)) s.vy = Math.min(s.vy, -CFG.jumpV);  // slam back down, then slide
+      s.slide = CFG.slideTime;
+      return true;
+    }
     return false;
   }
-  function release(s) {
-    s.holding = false;
-    if (!s.onGround && s.vy < CFG.cutV) s.vy = CFG.cutV;
-  }
 
-  function spawn(s) {
+  // A row of things across the three lanes at distance z ahead. Always leaves a way through.
+  function spawnRow(s, z) {
+    const progress = Math.min(1, s.dist / CFG.goal);
     const r = s.rng();
-    const near = s.dist / CFG.pxPerMeter > CFG.goal - 40;        // keep the finish line clear
-    if (near) { s.nextSpawn += 200; return; }
-    const kinds = meters(s) < 150 ? ['rock', 'pot'] : ['rock', 'pot', 'pair', 'tall'];
-    const kind = kinds[Math.floor(r * kinds.length)];
-    const T = TYPES[kind];
-    const x = s.nextSpawn;
-    s.obstacles.push({ kind, x, w: T.w, h: T.h, hit: false });
-    // A little arc of jewels over some obstacles, as a reward for a full jump.
-    if (s.rng() < 0.45) {
-      const n = 3;
-      for (let i = 0; i < n; i++) {
-        const t = (i + 0.5) / n;
-        s.gems.push({ x: x + T.w / 2 + (t - 0.5) * 90, y: CFG.ground - 60 - Math.sin(t * Math.PI) * 38, got: false, kind: i === 1 ? 'gold' : 'silver' });
-      }
-    } else if (s.rng() < 0.35) {
-      s.gems.push({ x: x + T.w + 110, y: CFG.ground - 18, got: false, kind: 'silver' });   // one on the path
+    const lanes = [-1, 0, 1];
+    const pick = () => lanes.splice(Math.floor(s.rng() * lanes.length), 1)[0];
+    if (r < 0.32) {                                     // one low thing to jump
+      s.obstacles.push({ z, lane: pick(), kind: 'low', look: Math.floor(s.rng() * 2) });
+    } else if (r < 0.52) {                              // spray to slide under
+      s.obstacles.push({ z, lane: pick(), kind: 'high' });
+    } else if (r < 0.74) {                              // a boulder: go round
+      s.obstacles.push({ z, lane: pick(), kind: 'block', look: Math.floor(s.rng() * 2) });
+      if (progress > 0.35 && s.rng() < 0.5) s.obstacles.push({ z, lane: pick(), kind: s.rng() < 0.5 ? 'low' : 'high' });
+    } else if (r < 0.88) {                              // two boulders: one lane open
+      const open = pick();
+      lanes.forEach(l => s.obstacles.push({ z, lane: l, kind: 'block', look: Math.floor(s.rng() * 2) }));
+      lanes.length = 0; lanes.push(open);
+    } else {                                            // a full-width log: everyone jumps
+      [-1, 0, 1].forEach(l => s.obstacles.push({ z, lane: l, kind: 'low', look: 0, wide: true }));
+      lanes.length = 0;
     }
-    // The gap to the next obstacle: always enough room to land and jump again.
-    const minGap = s.speed * 0.78 + 70;
-    s.nextSpawn = x + T.w + minGap + s.rng() * 220;
+    // jewels: a line in a free lane (or over the log), sometimes in an arc for a jump
+    const free = lanes.length ? lanes[Math.floor(s.rng() * lanes.length)] : Math.floor(s.rng() * 3) - 1;
+    const arc = !lanes.length || s.obstacles.some(o => o.z === z && o.lane === free && o.kind === 'low');
+    for (let i = 0; i < 5; i++) {
+      const dz = (i - 2) * 1.6;
+      s.jewels.push({ z: z + dz, lane: free, h: arc ? Math.max(0, 1.6 - dz * dz * 0.12) : 0, gold: s.rng() < 0.25 });
+    }
   }
 
-  // Advance by dt seconds. Returns events: 'jump-land', 'jewel', 'hit', 'stage', 'caught', 'win'.
+  function unlock(s, id, ev) { if (!s.got[id]) { s.got[id] = true; ev.push('ach:' + id); } }
+
+  function stumble(s, ev) {
+    if (s.t - s.stumbleT < 0.6) return;                 // one stumble per obstacle, please
+    const close = s.chase > 0.45;
+    s.stumbleT = s.t;
+    s.cleanSince = s.dist;
+    s.chase = Math.min(1, s.chase + CFG.chaseStumble);
+    s.speed = Math.max(CFG.startSpeed, s.speed * 0.8);
+    ev.push('stumble');
+    if (close || s.chase >= 1) { s.over = true; s.cause = 'caught'; ev.push('caught'); }
+  }
+
+  // Advance by dt seconds, in small sub-steps (so a slow frame can't step past a jewel or a log).
+  // Events: 'jewel', 'stumble', 'caught', 'crash', 'jumped', 'slid', 'win', 'ach:<id>'.
   function step(s, dt) {
     const ev = [];
-    if (!s.started || s.over) return ev;
-    s.t += dt;
-    s.speed = Math.min(CFG.speedMax, s.speed + CFG.accel * dt);
-    const v = s.speed * (s.stumble > 0 ? 0.55 : 1);
-    s.stumble = Math.max(0, s.stumble - dt);
-    s.invuln = Math.max(0, s.invuln - dt);
-    const dx = v * dt;
-    s.dist += dx;
-
-    // the runner
-    if (!s.onGround) {
-      s.vy += CFG.gravity * dt;
-      s.y += s.vy * dt;
-      if (s.y >= CFG.ground) { s.y = CFG.ground; s.vy = 0; s.onGround = true; ev.push('land'); }
-    }
-
-    // the world scrolls left
-    s.obstacles.forEach(o => { o.x -= dx; });
-    s.gems.forEach(g => { g.x -= dx; });
-    s.nextSpawn -= dx;
-    while (s.nextSpawn < CFG.W + 60) spawn(s);
-    s.obstacles = s.obstacles.filter(o => o.x + o.w > -20);
-    s.gems = s.gems.filter(g => g.x > -20 && !g.got);
-
-    // collisions, with a few pixels of forgiveness
-    const me = { x: CFG.px - CFG.pw / 2 + 3, y: s.y - CFG.ph + 4, w: CFG.pw - 6, h: CFG.ph - 6 };
-    for (const o of s.obstacles) {
-      if (o.hit || s.invuln > 0) continue;
-      const box = { x: o.x + 3, y: CFG.ground - o.h + 3, w: o.w - 6, h: o.h - 3 };
-      if (me.x < box.x + box.w && me.x + me.w > box.x && me.y < box.y + box.h && me.y + me.h > box.y) {
-        o.hit = true;
-        s.hits++;
-        s.stumble = CFG.stumble;
-        s.invuln = CFG.invuln;
-        s.pursuit += CFG.pursuitHit;
-        ev.push('hit');
-      }
-    }
-    for (const g of s.gems) {
-      if (g.got) continue;
-      if (Math.abs(g.x - CFG.px) < 18 && g.y > s.y - CFG.ph - 10 && g.y < s.y + 6) { g.got = true; s.jewels++; ev.push('jewel'); }
-    }
-
-    // the chariots
-    s.pursuit = Math.max(0, s.pursuit - CFG.pursuitDecay * dt);
-    if (s.pursuit >= 100) { s.pursuit = 100; s.over = true; s.cause = 'caught'; ev.push('caught'); return ev; }
-
-    // scenery and the finish
-    const m = meters(s);
-    while (s.stage + 1 < CFG.stages.length && m >= CFG.stages[s.stage + 1].at) { s.stage++; ev.push('stage'); }
-    if (m >= CFG.goal) { s.over = true; s.won = true; s.cause = 'shore'; ev.push('win'); }
+    for (let left = dt; left > 1e-9 && !s.over; left -= 1 / 120) ev.push(...tick(s, Math.min(left, 1 / 120)));
     return ev;
   }
 
-  // The nearest obstacle the runner hasn't passed yet (for the bot and the tests).
-  function nextObstacle(s) { return s.obstacles.find(o => o.x + o.w > CFG.px - CFG.pw / 2); }
+  function tick(s, dt) {
+    const ev = [];
+    if (s.over || !s.started) return ev;
+    s.t += dt;
+    // speed ramps up with distance (and recovers after a stumble)
+    const target = Math.min(CFG.maxSpeed, CFG.startSpeed + s.dist / CFG.rampEvery);
+    s.speed += Math.sign(target - s.speed) * Math.min(Math.abs(target - s.speed), 4 * dt);
+    const dz = s.speed * dt;
+    s.dist += dz;
+    // the runner: lane slide, jump, slide-under
+    s.laneX += Math.sign(s.lane - s.laneX) * Math.min(Math.abs(s.lane - s.laneX), dt / CFG.laneTime);
+    if (s.vy !== 0 || s.y > 0) { s.vy -= CFG.gravity * dt; s.y = Math.max(0, s.y + s.vy * dt); if (s.y === 0) s.vy = 0; }
+    if (s.slide > 0) s.slide = Math.max(0, s.slide - dt);
+    // the chariots fall back while you run well
+    const wasClose = s.chase > 0.6;
+    s.chase = Math.max(0, s.chase - CFG.chaseDecay * dt);
+    if (wasClose && s.chase <= 0.6 && s.stumbleT > 0) unlock(s, 'escape', ev);
+    // move the world toward you
+    s.obstacles.forEach(o => { o.z -= dz; });
+    s.jewels.forEach(j => { j.z -= dz; });
+    s.nextRow -= dz;
+    while (s.nextRow < CFG.spawnAhead && s.dist + s.nextRow < CFG.goal - 30) {
+      spawnRow(s, s.nextRow);
+      s.nextRow += Math.max(11, 20 - s.dist / 160) + s.rng() * 6 + s.speed * 0.35;
+    }
+    if (s.dist + s.nextRow >= CFG.goal - 30) s.nextRow = Math.max(s.nextRow, CFG.goal - s.dist + 100);
+    // what's in your lane right now? (use the lane you're mostly in)
+    const myLane = Math.round(s.laneX);
+    for (const o of s.obstacles) {
+      if (o.done || o.z > CFG.hitZ || o.z < -CFG.hitZ) {
+        if (!o.done && o.z < -CFG.hitZ) { o.done = true; if (o.lane === myLane && !o.hit) { if (o.kind === 'low') { s.jumps++; ev.push('jumped'); } else if (o.kind === 'high') { s.slides++; ev.push('slid'); } } }
+        continue;
+      }
+      if (o.lane !== myLane || o.hit) continue;
+      if (o.kind === 'block') { o.hit = true; s.over = true; s.cause = 'crash'; ev.push('crash'); return ev; }
+      if (o.kind === 'low' && s.y < CFG.clearJump) { o.hit = true; stumble(s, ev); }
+      if (o.kind === 'high' && s.slide <= 0) { o.hit = true; stumble(s, ev); }
+      if (s.over) return ev;
+    }
+    for (const j of s.jewels) {
+      if (j.taken || Math.abs(j.z) > 0.8 || j.lane !== myLane) continue;
+      if (Math.abs(j.h - s.y) > 1.1) continue;
+      j.taken = true;
+      s.jewelCount++;
+      s.score += CFG.jewelValue * (j.gold ? 3 : 1);
+      ev.push('jewel');
+    }
+    s.obstacles = s.obstacles.filter(o => o.z > -6);
+    s.jewels = s.jewels.filter(j => j.z > -3 && !j.taken);
+    // achievements
+    if (s.jewelCount >= 1) unlock(s, 'first-jewel', ev);
+    if (s.jewelCount >= 25) unlock(s, 'jewels25', ev);
+    if (s.jewelCount >= 75) unlock(s, 'jewels75', ev);
+    if (s.dist >= 250) unlock(s, 'm250', ev);
+    if (s.dist >= 1000) unlock(s, 'm1000', ev);
+    if (s.jumps >= 10) unlock(s, 'jumper', ev);
+    if (s.slides >= 10) unlock(s, 'slider', ev);
+    if (s.dist - s.cleanSince >= 500) unlock(s, 'clean500', ev);
+    if (s.dist >= CFG.goal) {
+      s.dist = CFG.goal;
+      s.over = true; s.won = true;
+      s.score += 1000;
+      unlock(s, 'shore', ev);
+      ev.push('win');
+    }
+    return ev;
+  }
 
-  return { CFG, TYPES, newState, press, release, step, meters, score, nextObstacle };
+  function total(s) { return Math.floor(s.dist) + s.score; }
+
+  return { CFG, ACHIEVEMENTS, newState, input, step, total, onGround };
 })();
 
 GameRegistry.register({
@@ -162,272 +199,338 @@ GameRegistry.register({
   sub: "Outrun Pharaoh's chariots",
   mount(container) {
     const L = ExodusEscapeLogic, C = L.CFG;
+    const W = 360, H = 480;
+    const ACH_KEY = 'codebible.exodus.achievements';
+    const loadAch = () => { try { return JSON.parse(localStorage.getItem(ACH_KEY) || '{}') || {}; } catch (e) { return {}; } };
+    const saveAch = a => { try { localStorage.setItem(ACH_KEY, JSON.stringify(a)); } catch (e) { /* storage full or blocked */ } };
 
     const hint = document.createElement('p');
     hint.className = 'hint';
-    hint.style.margin = '0 0 10px';
-    hint.textContent = 'Tap or press Space to jump — hold for a higher jump. Each stumble lets the chariots gain. Reach the far shore of the Red Sea!';
+    hint.style.margin = '0 0 8px';
+    hint.innerHTML = 'Swipe or use the arrows: <strong>← →</strong> change lane, <strong>↑</strong> jump the driftwood, <strong>↓</strong> slide under the spray, and steer round the boulders.';
 
     const hud = ArcadeUtil.makeHud();
-    const canvas = ArcadeUtil.makeCanvas(C.W, C.H, { hidpi: true });
+    const canvas = ArcadeUtil.makeCanvas(W, H, { hidpi: true });
     const ctx = ArcadeUtil.context(canvas);
     const stage = ArcadeUtil.makeStage(canvas);
     const controls = ArcadeUtil.makeControls([
-      { label: 'Jump', aria: 'Jump (hold for higher)', id: 'jump', wide: true, accent: true, onPress: () => press(), onRelease: () => release() }
+      { label: '◀', aria: 'Move left', id: 'left', onPress: () => act('left') },
+      { label: '▲', aria: 'Jump', id: 'jump', onPress: () => act('up') },
+      { label: '▼', aria: 'Slide', id: 'slide', onPress: () => act('down') },
+      { label: '▶', aria: 'Move right', id: 'right', onPress: () => act('right') }
     ]);
+    controls.classList.add('runner-controls');
+    const achBtn = document.createElement('button');
+    achBtn.type = 'button';
+    achBtn.className = 'secondary-btn runner-ach-btn';
     container.appendChild(hint);
     container.appendChild(hud.el);
     container.appendChild(stage);
     container.appendChild(controls);
+    container.appendChild(achBtn);
 
-    let state, overlay, overShown, shown = '';
+    let state, overlay, overShown, shown = '', sparkles = [], achieved = loadAch(), achPanel = null;
     let best = ArcadeUtil.bestScore('runner');
-    const dust = [];
+
+    function refreshAchBtn() {
+      const n = L.ACHIEVEMENTS.filter(a => achieved[a.id]).length;
+      achBtn.textContent = `\u{1F3C5} Achievements ${n}/${L.ACHIEVEMENTS.length}`;
+    }
+    achBtn.addEventListener('click', () => {
+      if (achPanel) { achPanel.remove(); achPanel = null; return; }
+      achPanel = document.createElement('div');
+      achPanel.className = 'runner-ach-list';
+      achPanel.innerHTML = L.ACHIEVEMENTS.map(a => `<div class="runner-ach${achieved[a.id] ? ' got' : ''}"><span>${achieved[a.id] ? '\u{1F3C5}' : '\u{1F512}'}</span><div><strong>${a.name}</strong><small>${a.desc}</small></div></div>`).join('');
+      achBtn.after(achPanel);
+    });
 
     function reset() {
       state = L.newState();
       if (overlay) { overlay.remove(); overlay = null; }
-      overShown = false;
-      shown = '';
-      dust.length = 0;
+      overShown = false; shown = ''; sparkles = [];
+      refreshAchBtn();
       updateHud();
     }
 
     function updateHud() {
-      const sc = L.score(state);
-      const key = sc + '|' + state.over + '|' + state.started + '|' + state.stage;
+      const key = [Math.floor(state.dist / 5), state.jewelCount, state.over, state.started].join('|');
       if (key === shown) return;
       shown = key;
-      hud.setScore(L.meters(state) + ' m  •  \u{1F48E} ' + state.jewels + '   ⭐ Best: ' + Math.max(best, sc));
-      hud.setStatus(state.over ? (state.won ? 'Safe across!' : 'Caught') : state.started ? C.stages[state.stage].name : 'Tap to run');
+      hud.setScore('\u{1F48E} ' + state.jewelCount + '   ' + Math.floor(state.dist) + ' m');
+      hud.setStatus(state.over ? (state.won ? 'Safe across!' : 'Caught!') : !state.started ? 'Swipe to run' : (C.goal - Math.floor(state.dist)) + ' m to the shore');
     }
 
-    function press() { if (!state.over) L.press(state); }
-    function release() { L.release(state); }
+    function act(dir) {
+      if (state.over) return;
+      L.input(state, dir);
+    }
 
     function showEnd() {
-      const sc = L.score(state);
-      const isNewBest = ArcadeUtil.saveScore('runner', sc);
-      if (isNewBest) best = sc;
+      const total = L.total(state);
+      const isNewBest = ArcadeUtil.saveScore('runner', total);
+      if (isNewBest) best = total;
+      const got = L.ACHIEVEMENTS.filter(a => state.got[a.id]).map(a => a.name);
       overlay = ArcadeUtil.showResult(stage, {
-        game: 'Exodus Escape', score: sc, isNewBest, best,
-        title: state.won ? 'You crossed on dry ground!' : 'The chariots caught up.',
-        text: state.won
-          ? `${L.meters(state)} m run, ${state.jewels} jewels gathered, ${state.hits} stumble${state.hits === 1 ? '' : 's'}.`
-          : `You made it ${L.meters(state)} m of ${C.goal}. Run clean and the chariots fall back.`,
-        verse: state.won
-          ? '“But the children of Israel walked upon dry land in the midst of the sea; and the waters were a wall unto them on their right hand, and on their left.” (Exodus 14:29)'
-          : '“Fear ye not, stand still, and see the salvation of the LORD.” (Exodus 14:13)',
+        game: 'Exodus Escape', score: total, isNewBest, best,
+        title: state.won ? 'You walked on dry land through the sea!' : `Caught after ${Math.floor(state.dist)} m`,
+        text: (state.won ? '' : state.cause === 'crash' ? 'You ran into a boulder. Change lanes to go round them. ' : 'The chariots caught up after two stumbles. ') + `${state.jewelCount} jewels.` + (got.length ? ' This run: ' + got.join(', ') + '.' : ''),
+        verse: '“But the children of Israel walked upon dry land in the midst of the sea; and the waters were a wall unto them on their right hand, and on their left.” (Exodus 14:29)',
         button: 'Run again', onRestart: reset,
-        celebrate: state.won ? 'confetti' : null
+        celebrate: state.won ? 'fireworks' : null
       });
     }
 
-    // ---- drawing ----
-    function sky(stageIdx, now) {
-      const pal = [
-        ['#f6c58f', '#fbe7c6'],      // Goshen at dawn
-        ['#e9b36d', '#f8e1b5'],      // the wilderness
-        ['#7fb6cc', '#d9eef2'],      // the Red Sea
-        ['#f4b78a', '#fde8cf']       // the far shore at sunrise
-      ][stageIdx];
-      const g = ctx.createLinearGradient(0, 0, 0, C.ground);
-      g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]);
-      ctx.fillStyle = g; ctx.fillRect(0, 0, C.W, C.H);
-      // the sun, low in the east
-      ctx.fillStyle = 'rgba(255,244,214,0.85)';
-      ctx.beginPath(); ctx.arc(290, 80, 26, 0, Math.PI * 2); ctx.fill();
-      // the pillar of cloud leads the way (Exodus 13:21)
-      if (stageIdx >= 1) {
-        const px = 300 + Math.sin(now / 1400) * 6;
-        ctx.fillStyle = 'rgba(255,255,255,0.75)';
-        for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.ellipse(px + Math.sin(now / 700 + i) * 5, 60 + i * 34, 20 - i, 22, 0, 0, Math.PI * 2); ctx.fill(); }
-      }
+    // ---- drawing: a simple pseudo-3D view down the path ----
+    const HORIZON = 128, CAM = 11, BOTTOM = H - 46, LANE_W = 70;
+    // z metres ahead -> screen scale (1 at the runner's feet)
+    const scaleAt = z => CAM / (CAM + Math.max(-CAM * 0.6, z));
+    const yAt = z => HORIZON + (BOTTOM - 20 - HORIZON) * scaleAt(z);
+    const xAt = (lane, z) => W / 2 + lane * LANE_W * scaleAt(z);
+
+    function drawSky(now) {
+      const g = ctx.createLinearGradient(0, 0, 0, HORIZON);
+      g.addColorStop(0, '#2b2f5c'); g.addColorStop(0.6, '#c07a6a'); g.addColorStop(1, '#f2c48a');     // dawn over the sea (Exodus 14:27)
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, HORIZON + 2);
+      ctx.fillStyle = 'rgba(255,240,200,0.9)';
+      ctx.beginPath(); ctx.arc(W / 2, HORIZON - 4, 16, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      for (let i = 0; i < 18; i++) { const x = (i * 71) % W, y = (i * 37) % 70; ctx.fillRect(x, y, 1.5, 1.5); }
     }
 
-    function farLayer(stageIdx, offset) {
-      if (stageIdx === 0) {                              // brick storehouses of Egypt (Exodus 1:11)
-        ctx.fillStyle = 'rgba(160,110,70,0.45)';
-        for (let i = -1; i < 5; i++) {
-          const x = ((i * 120 - offset * 0.2) % 600 + 600) % 600 - 120;
-          ctx.fillRect(x, C.ground - 70, 60, 70);
-          ctx.fillRect(x + 66, C.ground - 46, 40, 46);
-          ctx.beginPath(); ctx.moveTo(x - 10, C.ground); ctx.lineTo(x + 30, C.ground - 120); ctx.lineTo(x + 70, C.ground); ctx.fill();
-        }
-      } else if (stageIdx === 1 || stageIdx === 3) {      // dunes
-        ctx.fillStyle = stageIdx === 1 ? 'rgba(201,148,86,0.55)' : 'rgba(176,140,98,0.5)';
-        ctx.beginPath(); ctx.moveTo(0, C.ground);
-        for (let x = 0; x <= C.W; x += 10) ctx.lineTo(x, C.ground - 40 - Math.sin((x + offset * 0.25) / 60) * 18);
-        ctx.lineTo(C.W, C.ground); ctx.fill();
-      } else {                                           // walls of water on either side of the path
-        const top = C.ground - 190;
-        const g = ctx.createLinearGradient(0, top, 0, C.ground);
-        g.addColorStop(0, '#2f7fa8'); g.addColorStop(1, '#1d5878');
+    function drawWalls(now) {
+      // the two walls of water, from the horizon to the bottom of the screen
+      const farL = xAt(-1.5, 90), nearL = xAt(-1.75, -2), farR = xAt(1.5, 90), nearR = xAt(1.75, -2);
+      [[0, farL, nearL, -1], [W, farR, nearR, 1]].forEach(([edge, far, near, side]) => {
+        const g = ctx.createLinearGradient(edge, 0, near, 0);
+        g.addColorStop(0, '#174a74'); g.addColorStop(0.6, '#2f86be'); g.addColorStop(1, '#8fd0ee');
         ctx.fillStyle = g;
-        ctx.beginPath(); ctx.moveTo(0, C.ground);
-        for (let x = 0; x <= C.W; x += 8) ctx.lineTo(x, top + Math.sin((x + offset * 0.5) / 22) * 6);
-        ctx.lineTo(C.W, C.ground); ctx.fill();
-        ctx.strokeStyle = 'rgba(220,245,255,0.7)'; ctx.lineWidth = 2; ctx.beginPath();
-        for (let x = 0; x <= C.W; x += 8) { const y = top + Math.sin((x + offset * 0.5) / 22) * 6; x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-        ctx.stroke();
-      }
-    }
-
-    function ground(stageIdx, offset) {
-      ctx.fillStyle = stageIdx === 2 ? '#c9b58f' : '#d8b27a';
-      ctx.fillRect(0, C.ground, C.W, C.H - C.ground);
-      ctx.fillStyle = stageIdx === 2 ? '#b19c75' : '#c39a62';
-      for (let i = 0; i < 14; i++) {
-        const x = ((i * 47 - offset) % (C.W + 40) + C.W + 40) % (C.W + 40) - 20;
-        ctx.fillRect(x, C.ground + 12 + (i % 3) * 14, 14, 3);
-      }
-      ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(0, C.ground, C.W, 3);
-    }
-
-    function obstacle(o) {
-      const x = o.x, y = C.ground - o.h;
-      if (o.kind === 'pot') {                          // a clay jar left by the way
-        ctx.fillStyle = '#a0522d';
-        ctx.beginPath(); ctx.ellipse(x + o.w / 2, y + o.h * 0.6, o.w / 2, o.h * 0.42, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillRect(x + o.w * 0.3, y, o.w * 0.4, o.h * 0.3);
-        ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(x + 4, y + o.h * 0.45, 3, o.h * 0.3);
-      } else if (o.kind === 'tall') {                   // a cut stone block
-        ctx.fillStyle = '#9b8a72'; ArcadeUtil.roundRect(ctx, x, y, o.w, o.h, 4); ctx.fill();
-        ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y + o.h / 2); ctx.lineTo(x + o.w, y + o.h / 2); ctx.stroke();
-      } else {                                         // rocks
-        const n = o.kind === 'pair' ? 2 : 1, w = o.w / n;
-        for (let i = 0; i < n; i++) {
-          ctx.fillStyle = '#8a7b66';
-          ctx.beginPath(); ctx.ellipse(x + w * i + w / 2, C.ground - o.h / 2 + 2, w / 2, o.h / 2 + 2, 0, Math.PI, 0); ctx.lineTo(x + w * (i + 1), C.ground); ctx.lineTo(x + w * i, C.ground); ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.beginPath(); ctx.ellipse(x + w * i + w * 0.38, C.ground - o.h * 0.7, w * 0.16, 3, -0.3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(edge, 20); ctx.lineTo(far, HORIZON - 30); ctx.lineTo(far, HORIZON); ctx.lineTo(near, H); ctx.lineTo(edge, H); ctx.closePath(); ctx.fill();
+        // the foamy face of the wall
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let k = 0; k <= 20; k++) {
+          const t = k / 20, x = far + (near - far) * t, y = HORIZON + (H - HORIZON) * t;
+          const wob = Math.sin(now / 300 + k * 0.9) * 3 * t;
+          k ? ctx.lineTo(x + wob * side, y) : ctx.moveTo(x, y);
         }
-      }
-      if (o.hit) { ctx.fillStyle = 'rgba(168,69,47,0.25)'; ctx.fillRect(x - 2, y - 2, o.w + 4, o.h + 2); }
+        ctx.stroke();
+        // streaks and fish moving past, to feel the speed
+        ctx.fillStyle = 'rgba(255,255,255,0.18)';
+        for (let i = 0; i < 6; i++) {
+          const z = ((i * 12 - state.dist) % 72 + 72) % 72 - 2, sc = scaleAt(z);
+          const x = xAt(side * 2.2, z), y = yAt(z) - 60 * sc;
+          ctx.fillRect(Math.min(x, edge), y, Math.abs(edge - x) * 0.6, 2 * sc + 1);
+        }
+        for (let i = 0; i < 3; i++) {
+          const z = ((i * 23 + 7 - state.dist * 0.8) % 69 + 69) % 69, sc = scaleAt(z);
+          const x = xAt(side * 2.3, z), y = yAt(z) - 90 * sc;
+          ctx.fillStyle = 'rgba(15,50,80,0.45)';
+          ctx.beginPath(); ctx.ellipse(x, y, 9 * sc + 2, 3.5 * sc + 1, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(x - side * (9 * sc + 2), y); ctx.lineTo(x - side * (14 * sc + 3), y - 4 * sc); ctx.lineTo(x - side * (14 * sc + 3), y + 4 * sc); ctx.fill();
+        }
+      });
     }
 
-    function gem(g, now) {
-      const bob = Math.sin(now / 200 + g.x / 30) * 2;
-      ctx.save(); ctx.translate(g.x, g.y + bob);
-      ctx.fillStyle = g.kind === 'gold' ? '#e5b53a' : '#d7dde4';
-      ctx.strokeStyle = g.kind === 'gold' ? '#9c7414' : '#8a96a3'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(7, -2); ctx.lineTo(0, 8); ctx.lineTo(-7, -2); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(3, -2); ctx.lineTo(0, -1); ctx.fill();
+    function drawPath() {
+      // the dry sea floor
+      const l0 = xAt(-1.5, 90), r0 = xAt(1.5, 90), l1 = xAt(-1.75, -2), r1 = xAt(1.75, -2);
+      const g = ctx.createLinearGradient(0, HORIZON, 0, H);
+      g.addColorStop(0, '#c9ad7c'); g.addColorStop(1, '#e3cb98');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(l0, HORIZON); ctx.lineTo(r0, HORIZON); ctx.lineTo(r1, H); ctx.lineTo(l1, H); ctx.closePath(); ctx.fill();
+      // bands across the path, moving toward you
+      for (let i = 0; i < 16; i++) {
+        const z = ((i * 5 - state.dist) % 80 + 80) % 80 - 2;
+        const y = yAt(z), sc = scaleAt(z);
+        ctx.fillStyle = `rgba(150,115,60,${0.08 + sc * 0.1})`;
+        ctx.fillRect(xAt(-1.5, z), y, xAt(1.5, z) - xAt(-1.5, z), Math.max(1, 3 * sc));
+      }
+      // lane lines
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5; ctx.setLineDash([10, 12]); ctx.lineDashOffset = -state.dist * 8;
+      [-0.5, 0.5].forEach(l => { ctx.beginPath(); ctx.moveTo(xAt(l, 90), HORIZON); ctx.lineTo(xAt(l, -2), H); ctx.stroke(); });
+      ctx.setLineDash([]);
+      if (state.won || state.dist > C.goal - 120) {                      // the far shore rising ahead
+        const z = C.goal - state.dist, y = yAt(z);
+        ctx.fillStyle = '#9cbd6c';
+        ctx.fillRect(xAt(-1.6, z), y - 6 * scaleAt(z), xAt(1.6, z) - xAt(-1.6, z), 10 * scaleAt(z) + 2);
+      }
+    }
+
+    function drawObstacle(o, now) {
+      const sc = scaleAt(o.z) * 1.25, x = xAt(o.lane, o.z), y = yAt(o.z), w = LANE_W * 0.7 * sc;
+      ctx.save(); ctx.translate(x, y);
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.beginPath(); ctx.ellipse(0, 0, w / 2, 5 * sc, 0, 0, Math.PI * 2); ctx.fill();
+      if (o.kind === 'low') {
+        if (o.look === 0) {                                // driftwood
+          const ww = o.wide ? LANE_W * sc * 1.02 : w;
+          ctx.fillStyle = '#7a5430'; ArcadeUtil.roundRect(ctx, -ww / 2, -16 * sc, ww, 14 * sc, 7 * sc); ctx.fill();
+          ctx.fillStyle = '#9b6d3f'; ctx.fillRect(-ww / 2 + 6 * sc, -14 * sc, ww - 12 * sc, 4 * sc);
+          ctx.fillStyle = '#c49a6c'; ctx.beginPath(); ctx.ellipse(ww / 2 - 2 * sc, -9 * sc, 3 * sc, 7 * sc, 0, 0, Math.PI * 2); ctx.fill();
+        } else {                                           // a low ridge of rocks
+          ctx.fillStyle = '#8b8478';
+          [-0.3, 0, 0.3].forEach((k, i) => { ctx.beginPath(); ctx.ellipse(k * w, -8 * sc, w * 0.2, (10 + i * 2) * sc, 0, Math.PI, 0); ctx.fill(); });
+          ctx.fillStyle = '#5e8a4c'; ctx.fillRect(-w * 0.35, -3 * sc, w * 0.7, 3 * sc);
+        }
+      } else if (o.kind === 'high') {                      // an arch of spray across the lane
+        const top = -78 * sc, gap = -34 * sc;
+        ctx.strokeStyle = 'rgba(160,215,245,0.95)'; ctx.lineWidth = 12 * sc;
+        ctx.beginPath(); ctx.moveTo(-w / 2 - 20 * sc * Math.sign(o.lane || 1), top); ctx.quadraticCurveTo(0, top - 18 * sc, w / 2, gap); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3 * sc;
+        ctx.beginPath(); ctx.moveTo(-w / 2, top + 2 * sc); ctx.quadraticCurveTo(0, top - 14 * sc, w / 2, gap + 2 * sc); ctx.stroke();
+        ctx.fillStyle = 'rgba(200,235,255,0.7)';
+        for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(w / 2 - i * 3 * sc, gap + 6 * sc + ((now / 40 + i * 7) % 20) * sc, 2 * sc, 0, Math.PI * 2); ctx.fill(); }
+      } else {                                             // a boulder or a coral head
+        if (o.look === 0) {
+          ctx.fillStyle = '#6f6a62'; ctx.beginPath(); ctx.ellipse(0, -30 * sc, w / 2, 32 * sc, 0, Math.PI, 0); ctx.lineTo(w / 2, 0); ctx.lineTo(-w / 2, 0); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.ellipse(-w * 0.15, -44 * sc, w * 0.15, 8 * sc, -0.4, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillStyle = '#d36a5a';
+          for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.ellipse(i * w * 0.18, -26 * sc - Math.abs(i) * -4 * sc, w * 0.12, 26 * sc - Math.abs(i) * 6 * sc, i * 0.25, 0, Math.PI * 2); ctx.fill(); }
+          ctx.fillStyle = '#b04e44'; ctx.fillRect(-w * 0.4, -10 * sc, w * 0.8, 10 * sc);
+        }
+        ctx.strokeStyle = 'rgba(180,40,30,0.55)'; ctx.lineWidth = 2;   // a faint red edge: "go round"
+        ctx.beginPath(); ctx.moveTo(-w / 2, 1); ctx.lineTo(w / 2, 1); ctx.stroke();
+      }
       ctx.restore();
     }
 
-    function runner(now) {
-      const s = state, x = C.px, y = s.y;
-      const blink = s.invuln > 0 && Math.floor(now / 90) % 2 === 0;
-      if (blink) ctx.globalAlpha = 0.45;
-      const run = s.started && !s.over && s.onGround ? Math.sin(now / 60) : 0;
-      // legs
-      ctx.strokeStyle = '#5b3a1e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(x - 2, y - 12); ctx.lineTo(x - 2 + run * 7, y - 1);
-      ctx.moveTo(x + 2, y - 12); ctx.lineTo(x + 2 - run * 7, y - 1); ctx.stroke();
-      // robe
-      ctx.fillStyle = '#3f6a8f';
-      ctx.beginPath(); ctx.moveTo(x - 7, y - 30); ctx.lineTo(x + 7, y - 30); ctx.lineTo(x + 10, y - 10); ctx.lineTo(x - 10, y - 10); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#e2c35a'; ctx.fillRect(x - 8, y - 21, 16, 3);           // sash
-      // staff
-      ctx.strokeStyle = '#7c581f'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.moveTo(x + 9, y - 34 + run * 2); ctx.lineTo(x + 13, y - 4 + run * 2); ctx.stroke();
-      // head and headcloth
-      ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(x + 1, y - 36, 6, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#efe6d2'; ctx.beginPath(); ctx.arc(x, y - 38, 6.5, Math.PI, 0); ctx.fill();
-      ctx.fillRect(x - 7, y - 38, 4, 9);
-      ctx.fillStyle = '#222'; ctx.fillRect(x + 4, y - 37, 1.6, 1.6);
-      ctx.globalAlpha = 1;
+    function drawJewel(j, now) {
+      const sc = scaleAt(j.z), x = xAt(j.lane, j.z), y = yAt(j.z) - (14 + j.h * 22) * sc;
+      const r = 7 * sc + 1.5, spin = Math.cos(now / 160 + j.z);
+      ctx.save(); ctx.translate(x, y + Math.sin(now / 200 + j.z) * 2 * sc);
+      ctx.fillStyle = j.gold ? '#f2c94c' : '#dfe6ee';
+      ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * spin, 0); ctx.lineTo(0, r); ctx.lineTo(-r * spin, 0); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = j.gold ? '#b48a1e' : '#8a98a8'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.restore();
     }
 
-    function chariot(now) {
-      const s = state;
-      if (s.won) return;
-      const front = -70 + (s.pursuit / 100) * (C.px - 10 + 70);
-      const x = front - 70, y = C.ground;
-      const gallop = Math.sin(now / 80) * 2;
-      ctx.fillStyle = '#3a2a1c';
-      // horse
-      ctx.beginPath(); ctx.ellipse(x + 50, y - 26 + gallop, 18, 9, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(x + 62, y - 30 + gallop); ctx.lineTo(x + 74, y - 46 + gallop); ctx.lineTo(x + 79, y - 41 + gallop); ctx.lineTo(x + 68, y - 26 + gallop); ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = '#3a2a1c';
-      ctx.beginPath(); ctx.moveTo(x + 40, y - 20); ctx.lineTo(x + 36 + gallop * 3, y); ctx.moveTo(x + 60, y - 20); ctx.lineTo(x + 64 - gallop * 3, y); ctx.stroke();
-      // chariot and wheel
-      ctx.fillStyle = '#6b4a2a'; ctx.fillRect(x, y - 34, 26, 18);
-      ctx.strokeStyle = '#2b1d12'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(x + 12, y - 12, 11, 0, Math.PI * 2); ctx.stroke();
-      const a = now / 90;
-      ctx.beginPath(); ctx.moveTo(x + 12 + Math.cos(a) * 11, y - 12 + Math.sin(a) * 11); ctx.lineTo(x + 12 - Math.cos(a) * 11, y - 12 - Math.sin(a) * 11); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(x + 26, y - 26); ctx.lineTo(x + 40, y - 24); ctx.stroke();
+    function drawRunner(now) {
+      const s = state, x = W / 2 + s.laneX * LANE_W, ground = BOTTOM - 20;
+      const sliding = s.slide > 0 && L.onGround(s), lift = s.y * 22;
+      ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(x, ground + 2, 18 - lift * 0.1, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.translate(x, ground - lift);
+      if (sliding) {                                      // low and leaning back
+        ctx.fillStyle = '#3f6a8f'; ArcadeUtil.roundRect(ctx, -16, -16, 32, 14, 7); ctx.fill();
+        ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(0, -22, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#efe6d2'; ctx.beginPath(); ctx.arc(0, -24, 8.5, Math.PI, 0); ctx.fill();
+      } else {
+        const run = L.onGround(s) && s.started && !s.over ? Math.sin(now / 70) : 0.5;
+        ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 5; ctx.lineCap = 'round';      // legs (seen from behind)
+        ctx.beginPath(); ctx.moveTo(-5, -14); ctx.lineTo(-6, -2 - run * 5); ctx.moveTo(5, -14); ctx.lineTo(6, -2 + run * 5); ctx.stroke();
+        ctx.fillStyle = '#3f6a8f'; ArcadeUtil.roundRect(ctx, -12, -46, 24, 34, 9); ctx.fill();   // robe
+        ctx.fillStyle = '#e2c35a'; ctx.fillRect(-12, -26, 24, 3);
+        ctx.fillStyle = '#b07a4a'; ArcadeUtil.roundRect(ctx, -9, -44, 18, 16, 5); ctx.fill();   // a bundle on the back
+        ctx.strokeStyle = '#7a5430'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-9, -40); ctx.lineTo(9, -32); ctx.stroke();
+        ctx.fillStyle = '#efe6d2'; ctx.beginPath(); ctx.arc(0, -54, 9, 0, Math.PI * 2); ctx.fill();   // head-covering from behind
+        ctx.fillStyle = '#d9cdb2'; ctx.fillRect(-9, -54, 18, 8);
+        ctx.strokeStyle = '#c99a6b'; ctx.lineWidth = 4;                                         // swinging arms
+        ctx.beginPath(); ctx.moveTo(-12, -40); ctx.lineTo(-17, -26 + run * 6); ctx.moveTo(12, -40); ctx.lineTo(17, -26 - run * 6); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawChariots(now) {
+      const k = Math.max(0, (state.chase - 0.15) / 0.85);
+      if (k <= 0 && !(state.over && state.cause !== 'crash' && !state.won)) return;
+      const show = state.over && !state.won ? 1 : k;
+      const y = H + 40 - show * 85;                     // they come up from behind (the bottom of the screen)
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, 0.4 + show);
       // dust
-      if (s.started && !s.over && Math.random() < 0.5) dust.push({ x: x + 4, y: y - 4, r: 3 + Math.random() * 4, life: 0.6 });
-    }
-
-    function pursuitMeter() {
-      const w = 120, h = 8, x = 12, y = 12;
-      ctx.fillStyle = 'rgba(255,255,255,0.65)'; ArcadeUtil.roundRect(ctx, x - 4, y - 4, w + 8, h + 20, 8); ctx.fill();
-      ctx.fillStyle = 'rgba(0,0,0,0.15)'; ArcadeUtil.roundRect(ctx, x, y, w, h, 4); ctx.fill();
-      const p = state.pursuit / 100;
-      ctx.fillStyle = p > 0.7 ? '#b3392a' : p > 0.45 ? '#d08a2a' : '#4c7a4c';
-      ArcadeUtil.roundRect(ctx, x, y, Math.max(h, w * p), h, 4); ctx.fill();
-      ctx.fillStyle = '#2b2b2b'; ctx.font = 'bold 10px sans-serif'; ctx.fillText('CHARIOTS', x, y + h + 11);
-      // progress to the shore
-      const gx = C.W - 132, prog = Math.min(1, L.meters(state) / C.goal);
-      ctx.fillStyle = 'rgba(255,255,255,0.65)'; ArcadeUtil.roundRect(ctx, gx - 4, y - 4, w + 8, h + 20, 8); ctx.fill();
-      ctx.fillStyle = 'rgba(0,0,0,0.15)'; ArcadeUtil.roundRect(ctx, gx, y, w, h, 4); ctx.fill();
-      ctx.fillStyle = '#2f7fa8'; ArcadeUtil.roundRect(ctx, gx, y, Math.max(h, w * prog), h, 4); ctx.fill();
-      ctx.fillStyle = '#2b2b2b'; ctx.fillText('TO THE SHORE', gx, y + h + 11);
+      ctx.fillStyle = 'rgba(200,170,120,0.55)';
+      for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(40 + i * 56 + Math.sin(now / 120 + i) * 6, y + 20, 26 + (i % 2) * 8, 0, Math.PI * 2); ctx.fill(); }
+      [-1, 1].forEach(side => {
+        const cx = W / 2 + side * 95 + Math.sin(now / 150 + side) * 4;
+        ctx.fillStyle = '#3a2a1c'; ctx.beginPath(); ctx.ellipse(cx - side * 30, y - 6, 16, 9, 0, 0, Math.PI * 2); ctx.fill();     // horse
+        ctx.beginPath(); ctx.ellipse(cx - side * 42, y - 16, 6, 9, side * 0.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#c99a3a'; ArcadeUtil.roundRect(ctx, cx - 18, y - 16, 36, 22, 5); ctx.fill();                       // chariot
+        ctx.strokeStyle = '#7a5a1c'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, y + 10, 12, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#e8dcc0'; ctx.beginPath(); ctx.arc(cx, y - 24, 7, 0, Math.PI * 2); ctx.fill();                     // driver
+        ctx.fillStyle = '#2f4a8a'; ctx.fillRect(cx - 7, y - 30, 14, 4);
+      });
+      ctx.restore();
+      if (k > 0.45 && !state.over) {                    // a warning when they're close
+        ctx.fillStyle = `rgba(190,40,30,${0.45 + Math.sin(now / 120) * 0.25})`;
+        ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('The chariots are close! Don’t stumble!', W / 2, 44); ctx.textAlign = 'start';
+      }
     }
 
     function draw(now, dt) {
-      const off = state.dist;
-      sky(state.stage, now);
-      farLayer(state.stage, off);
-      ground(state.stage, off);
-      state.gems.forEach(g => gem(g, now));
-      state.obstacles.forEach(obstacle);
-      for (let i = dust.length - 1; i >= 0; i--) {
-        const d = dust[i]; d.life -= dt; d.x -= 30 * dt; d.r += 10 * dt;
-        if (d.life <= 0) { dust.splice(i, 1); continue; }
-        ctx.fillStyle = `rgba(190,160,120,${d.life})`; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+      drawSky(now);
+      drawPath();
+      drawWalls(now);
+      // far to near, so closer things cover farther ones
+      const things = state.obstacles.filter(o => o.z > -1.5 && o.z < 75).map(o => ({ z: o.z, f: () => drawObstacle(o, now) }))
+        .concat(state.jewels.filter(j => !j.taken && j.z > -1 && j.z < 75).map(j => ({ z: j.z - 0.01, f: () => drawJewel(j, now) })));
+      things.sort((a, b) => b.z - a.z);
+      things.filter(t => t.z >= 0).forEach(t => t.f());
+      drawRunner(now);
+      things.filter(t => t.z < 0).forEach(t => t.f());
+      drawChariots(now);
+      for (let i = sparkles.length - 1; i >= 0; i--) {
+        const p = sparkles[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.life <= 0) { sparkles.splice(i, 1); continue; }
+        ctx.fillStyle = p.c; ctx.globalAlpha = Math.min(1, p.life * 3); ctx.fillRect(p.x - 2, p.y - 2, 4, 4); ctx.globalAlpha = 1;
       }
-      chariot(now);
-      runner(now);
-      pursuitMeter();
+      // progress to the far shore
+      const k = state.dist / C.goal;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ArcadeUtil.roundRect(ctx, 14, 10, W - 28, 8, 4); ctx.fill();
+      ctx.fillStyle = '#e5b53a'; ArcadeUtil.roundRect(ctx, 14, 10, Math.max(8, (W - 28) * k), 8, 4); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif'; ctx.fillText('\u{1F3C1}', W - 26, 30);
       if (!state.started) {
-        ctx.fillStyle = 'rgba(30,41,59,0.82)'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('Tap or press Space to run', C.W / 2, 140);
-        ctx.font = '13px sans-serif'; ctx.fillText('Hold longer to jump higher', C.W / 2, 162);
+        ctx.fillStyle = 'rgba(20,30,45,0.78)'; ArcadeUtil.roundRect(ctx, W / 2 - 140, 196, 280, 74, 14); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('Swipe or press an arrow to run', W / 2, 222);
+        ctx.font = '12px sans-serif';
+        ctx.fillText('← → lanes   ↑ jump   ↓ slide', W / 2, 242);
+        ctx.fillText('Reach the far shore!', W / 2, 259);
         ctx.textAlign = 'start';
       }
     }
 
+    function burst(c) {
+      const x = W / 2 + state.laneX * LANE_W, y = BOTTOM - 60 - state.y * 22;
+      for (let i = 0; i < 8; i++) { const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 80; sparkles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, life: 0.45, c }); }
+    }
+
     // ---- input and loop ----
-    const unbindPointer = ArcadeUtil.bindPointer(canvas, { onDown: press, onUp: release });
-    function onKeyDown(e) {
+    const unbindSwipe = ArcadeUtil.bindSwipe(canvas, { onSwipe: act, onTap: () => act('up') });
+    function onKey(e) {
       if (ArcadeUtil.typingInField(e)) return;
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+      const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right', ' ': 'up' };
+      if (map[e.key]) {
+        if (e.key === ' ' && e.target && e.target.tagName === 'BUTTON') return;
         e.preventDefault();
-        if (!e.repeat) press();
-      } else if (ArcadeUtil.isGameKey(e)) e.preventDefault();
+        if (!e.repeat) act(map[e.key]);
+      }
     }
-    function onKeyUp(e) {
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') release();
-    }
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keydown', onKey);
 
     reset();
     const unfit = ArcadeUtil.autoFit(canvas, container);
     const stopLoop = ArcadeUtil.loop((dt, now) => {
       const ev = L.step(state, dt);
-      if (ev.includes('stage')) ArcadeUtil.toast(stage, C.stages[state.stage].name);
+      ev.forEach(e => {
+        if (e === 'jewel') burst(Math.random() < 0.3 ? '#f2c94c' : '#e8eef5');
+        if (e === 'stumble') {
+          ArcadeUtil.toast(stage, 'Stumble! The chariots close in.', 1200);
+          if (navigator.vibrate) { try { navigator.vibrate(70); } catch (err) { /* not supported */ } }
+        }
+        if (e.startsWith('ach:')) {
+          const a = L.ACHIEVEMENTS.find(x => 'ach:' + x.id === e);
+          const fresh = !achieved[a.id];
+          achieved[a.id] = true; saveAch(achieved); refreshAchBtn();
+          ArcadeUtil.toast(stage, `\u{1F3C5} ${a.name}${fresh ? ' (new!)' : ''}`, 1500);
+        }
+      });
       updateHud();
-      if (state.over && !overShown) { overShown = true; setTimeout(() => { if (state.over && !overlay) showEnd(); }, 350); }
+      if (state.over && !overShown) { overShown = true; setTimeout(() => { if (state.over && !overlay) showEnd(); }, state.won ? 900 : 700); }
       draw(now, dt);
     });
 
     return {
-      unmount() { stopLoop(); unbindPointer(); unfit(); window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); },
+      unmount() { stopLoop(); unbindSwipe(); unfit(); window.removeEventListener('keydown', onKey); },
       _state: () => state
     };
   }

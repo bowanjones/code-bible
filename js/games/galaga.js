@@ -30,6 +30,13 @@ const ArmorOfGodLogic = (() => {
     { id: 'sword', short: 'Sword', name: 'Sword of the Spirit', ref: 'Ephesians 6:17', perk: 'Twin strikes' }
   ];
   const KINDS = { wisp: { hp: 1, pts: 50, r: 12 }, cloud: { hp: 2, pts: 100, r: 14 }, storm: { hp: 3, pts: 200, r: 16 } };
+  // The enemies are temptations, each named, and what they throw are the fiery darts of the
+  // wicked (Ephesians 6:16). Stronger temptations take more strikes.
+  const NAMES = {
+    wisp: ['Fear', 'Doubt', 'Worry', 'Lies', 'Gossip', 'Sloth'],
+    cloud: ['Envy', 'Anger', 'Greed', 'Bitter', 'Shame'],
+    storm: ['Pride', 'Hate', 'Despair']
+  };
 
   function newState(rng) {
     const s = {
@@ -56,7 +63,7 @@ const ArmorOfGodLogic = (() => {
         const kind = r === 0 && s.wave >= 3 ? 'storm' : r <= 1 && s.wave >= 2 ? 'cloud' : 'wisp';
         const K = KINDS[kind];
         s.foes.push({
-          kind, hp: K.hp, r: K.r,
+          kind, hp: K.hp, r: K.r, name: NAMES[kind][(r * 7 + c * 3 + s.wave) % NAMES[kind].length],
           hx: 50 + c * 52, hy: 60 + r * 38,
           x: 50 + c * 52, y: -40 - r * 40 - c * 12,
           mode: 'enter', vx: 0, vy: 0, fired: false
@@ -181,7 +188,7 @@ const ArmorOfGodLogic = (() => {
           if (f.hp <= 0) {
             const pts = KINDS[f.kind].pts * (f.mode === 'dive' ? 2 : 1);
             s.score += pts;
-            s.pops.push({ x: f.x, y: f.y, pts, life: 0.8 });
+            s.pops.push({ x: f.x, y: f.y, pts, name: f.name, life: 0.9 });
             ev.push('kill');
           }
           break;
@@ -225,7 +232,7 @@ const ArmorOfGodLogic = (() => {
     return ev;
   }
 
-  return { CFG, ARMOR, KINDS, newState, move, aim, stopAim, step, has };
+  return { CFG, ARMOR, KINDS, NAMES, newState, move, aim, stopAim, step, has };
 })();
 
 GameRegistry.register({
@@ -238,7 +245,7 @@ GameRegistry.register({
     const hint = document.createElement('p');
     hint.className = 'hint';
     hint.style.margin = '0 0 8px';
-    hint.textContent = 'Drag to move (or use the arrow keys). The sword of the Spirit strikes by itself. Clear each wave to put on the next piece of armor (Ephesians 6:13-17).';
+    hint.textContent = 'Temptations like Fear, Doubt and Pride throw fiery darts at you. Drag (or use the arrow keys) to dodge; the sword of the Spirit strikes by itself. Each wave you overcome puts on a piece of armor, and the shield of faith quenches the darts (Ephesians 6:16).';
 
     const hud = ArcadeUtil.makeHud();
     const pills = document.createElement('div');
@@ -335,21 +342,36 @@ GameRegistry.register({
       ctx.globalAlpha = 1;
     }
 
+    // A temptation: a dark, smoky flame with its name on a tag, so you can see what you're overcoming.
     function drawFoe(f, now) {
-      const wob = Math.sin(now / 200 + f.hx) * 2;
+      const flick = Math.sin(now / 120 + f.hx) * 1.5;
+      const hurt = f.hp < L.KINDS[f.kind].hp;
       ctx.save(); ctx.translate(f.x, f.y);
-      const body = f.kind === 'storm' ? '#3a2340' : f.kind === 'cloud' ? '#5a4a6e' : '#2e2a45';
-      ctx.fillStyle = body;
+      const core = f.kind === 'storm' ? '#7a1f2b' : f.kind === 'cloud' ? '#5b2a55' : '#3b2f5c';
+      // the smoky flame
+      const g = ctx.createRadialGradient(0, 2, 2, 0, 0, f.r + 4);
+      g.addColorStop(0, f.kind === 'storm' ? '#ff6b3d' : '#b85cff');
+      g.addColorStop(0.45, core); g.addColorStop(1, 'rgba(20,10,30,0)');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(0, -2, f.r, Math.PI, 0);
-      for (let i = 0; i <= 4; i++) { const x = f.r - i * (f.r / 2); ctx.lineTo(x, f.r * 0.7 + (i % 2 ? wob : -wob)); }
-      ctx.closePath(); ctx.fill();
-      if (f.kind === 'cloud' || f.kind === 'storm') {
-        ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.arc(-f.r * 0.4, -f.r * 0.5, f.r * 0.35, 0, Math.PI * 2); ctx.fill();
+      ctx.moveTo(0, -f.r - 6 - flick);
+      ctx.bezierCurveTo(f.r * 0.9, -f.r * 0.4, f.r, f.r * 0.5, 0, f.r * 0.75);
+      ctx.bezierCurveTo(-f.r, f.r * 0.5, -f.r * 0.9, -f.r * 0.4, 0, -f.r - 6 + flick);
+      ctx.fill();
+      ctx.fillStyle = '#ffd36b';                                   // narrowed eyes
+      ctx.beginPath(); ctx.ellipse(-4, -2, 2.4, 1.4, 0.3, 0, Math.PI * 2); ctx.ellipse(4, -2, 2.4, 1.4, -0.3, 0, Math.PI * 2); ctx.fill();
+      // the name tag
+      ctx.font = 'bold 9.5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tw = Math.max(26, Math.min(48, ctx.measureText(f.name).width + 8));
+      ctx.fillStyle = hurt ? 'rgba(255,255,255,0.95)' : 'rgba(15,10,25,0.85)';
+      ArcadeUtil.roundRect(ctx, -tw / 2, f.r * 0.55, tw, 13, 6.5); ctx.fill();
+      ctx.strokeStyle = f.kind === 'storm' ? '#ff8a5a' : '#c9a2ff'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = hurt ? '#3b2f5c' : '#fff';
+      ctx.fillText(f.name, 0, f.r * 0.55 + 7, tw - 4);
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+      if (L.KINDS[f.kind].hp > 1) {                                 // pips: strikes still needed
+        for (let i = 0; i < f.hp; i++) { ctx.fillStyle = '#ffd36b'; ctx.beginPath(); ctx.arc(-((f.hp - 1) * 3) + i * 6, -f.r - 9, 1.8, 0, Math.PI * 2); ctx.fill(); }
       }
-      if (f.kind === 'storm') { ctx.strokeStyle = '#f2c94c'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(2, 2); ctx.lineTo(-2, 7); ctx.lineTo(3, 7); ctx.lineTo(-1, 12); ctx.stroke(); }
-      ctx.fillStyle = '#f6e7a1'; ctx.beginPath(); ctx.ellipse(-f.r * 0.35, -3, 2.6, 3.4, 0, 0, Math.PI * 2); ctx.ellipse(f.r * 0.35, -3, 2.6, 3.4, 0, 0, Math.PI * 2); ctx.fill();
-      if (f.hp < L.KINDS[f.kind].hp) { ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(0, 0, f.r + 3, 0, Math.PI * 2); ctx.stroke(); }
       ctx.restore();
     }
 
@@ -384,7 +406,7 @@ GameRegistry.register({
       drawPlayer(now);
       s.pops.forEach(p => {
         ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillStyle = '#ffe08a'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('+' + p.pts, p.x, p.y); ctx.globalAlpha = 1; ctx.textAlign = 'start';
+        ctx.fillText((p.name ? p.name + ' overcome ' : '') + '+' + p.pts, p.x, p.y); ctx.globalAlpha = 1; ctx.textAlign = 'start';
       });
       for (let i = sparks.length - 1; i >= 0; i--) {
         const p = sparks[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;

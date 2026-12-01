@@ -16,73 +16,105 @@ async function openGame(page, id) {
 const hud = page => page.locator('.arcade-hud-bar');
 const st = (page, fn, arg) => page.evaluate(([f, a]) => new Function('s', 'a', f)(currentGame.instance._state(), a), [fn, arg]);
 
-test('Exodus Escape: jump, run to the far shore, then run again', async ({ page }) => {
+test('Exodus Escape: change lanes, jump and slide, gather jewels, unlock achievements, reach the shore', async ({ page }) => {
   await openGame(page, 'runner');
   await expect(page.locator('.arcade-canvas')).toBeVisible();
-  await expect(hud(page)).toContainText('Tap to run');
-  await page.keyboard.press('Space');
-  expect(await st(page, 'return s.started && !s.onGround')).toBe(true);
-  await expect(hud(page)).toContainText('Goshen');
-  // Fast-forward to just short of the shore with a clear path.
-  await st(page, 's.dist = (s.cfg.goal - 5) * s.cfg.pxPerMeter; s.stage = 3; s.obstacles = []; s.nextSpawn = 1e9; s.pursuit = 0;');
-  await expect(page.locator('.arcade-over')).toContainText('dry ground', { timeout: 10_000 });
-  await expect(hud(page)).toContainText('Safe across');
-  expect(await page.evaluate(() => Storage.getHighScore('runner'))).toBeGreaterThanOrEqual(1500);
+  await expect(hud(page)).toContainText('Swipe to run');
+  // Keys: left and right change lanes, up jumps, down slides.
+  await page.keyboard.press('ArrowLeft');
+  expect(await st(page, 'return [s.started, s.lane].join()')).toBe('true,-1');
+  await st(page, 's.nextRow = 1e9; s.obstacles = []; s.jewels = [];');
+  await page.keyboard.press('ArrowUp');
+  expect(await st(page, 'return s.vy > 0 || s.y > 0')).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  expect(await st(page, 'return s.slide > 0')).toBe(true);
+  // The on-screen buttons work too.
+  await page.locator('[data-ctl="right"]').dispatchEvent('pointerdown');
+  await page.locator('[data-ctl="right"]').dispatchEvent('pointerup');
+  expect(await st(page, 'return s.lane')).toBe(0);
+  // A jewel straight ahead is picked up, and the achievement shows and is remembered.
+  await page.waitForFunction(() => { const s = currentGame.instance._state(); return s.laneX === 0 && s.y === 0; });
+  await st(page, 's.jewels.push({ z: 6, lane: 0, h: 0, gold: true });');
+  await expect(hud(page)).toContainText('\u{1F48E} 1', { timeout: 5_000 });
+  await expect(page.locator('.runner-ach-btn')).toContainText('Achievements 1/');
+  await page.click('.runner-ach-btn');
+  await expect(page.locator('.runner-ach.got')).toContainText('First jewel');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('codebible.exodus.achievements'))['first-jewel'])).toBe(true);
+  // Skip ahead to just short of the shore with a clear path.
+  await st(page, 's.dist = s.cfg.goal - 20; s.obstacles = []; s.jewels = []; s.chase = 0;');
+  await expect(page.locator('.arcade-over')).toContainText('dry land through the sea', { timeout: 10_000 });
+  expect(await page.evaluate(() => Storage.getHighScore('runner'))).toBeGreaterThanOrEqual(2000);
   await page.click('.arcade-restart');
   await expect(page.locator('.arcade-over')).toHaveCount(0);
-  await expect(hud(page)).toContainText('Tap to run');
-  // The on-screen Jump button works too.
-  await page.locator('[data-ctl="jump"]').dispatchEvent('pointerdown');
-  expect(await st(page, 'return s.started')).toBe(true);
+  await expect(hud(page)).toContainText('Swipe to run');
 });
 
-test('Jordan Crossing: hop with keys and the pad, set a stone, then lose every life', async ({ page }) => {
+test('Exodus Escape: running into a boulder ends the run', async ({ page }) => {
+  await openGame(page, 'runner');
+  await page.keyboard.press('ArrowUp');
+  await page.waitForFunction(() => currentGame.instance._state().y === 0);
+  await st(page, 's.nextRow = 1e9; s.obstacles = [{ z: 4, lane: 0, kind: "block", look: 0 }]; s.jewels = [];');
+  await expect(page.locator('.arcade-over')).toContainText('ran into a boulder', { timeout: 10_000 });
+});
+
+test('Jordan Crossing: carry a stone from the ark to Gilgal, get bumped, and run out of day', async ({ page }) => {
   await openGame(page, 'frogger');
-  // Clear the shallows of flood debris, so a stray branch can't knock the carrier down
-  // mid-test (hops are ignored while he's down, which made this test flaky).
-  await st(page, 'for (let r = 6; r <= 9; r++) s.lanes[r].items = [];');
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('Carry each stone from the ark up to Gilgal');
+  // Clear the roads so nothing bumps the carrier while we test the controls.
+  await st(page, 's.lanes.forEach(l => { if (l) l.items = []; });');
   await page.keyboard.press('ArrowUp');
   expect(await st(page, 'return s.py')).toBe(9);
-  await expect(hud(page)).toContainText('Score: 10');
   await page.locator('.dpad-btn[data-dir="up"]').dispatchEvent('pointerdown');
   expect(await st(page, 'return s.py')).toBe(8);
-  // Put the carrier on a long log by the first marker and hop onto it.
-  await st(page, 's.dying = 0; s.cause = null; s.py = 1; s.px = 1; s.lanes[1].items = [{ x: -3, len: 15, look: 0 }]; s.lanes[1].speed = 0;');
-  await page.keyboard.press('ArrowUp');
-  await expect(hud(page)).toContainText('Stones 1/12');
-  // Then fall into the deep water three times.
-  for (let i = 0; i < 3; i++) {
-    await page.waitForFunction(() => currentGame.instance._state().dying === 0);
-    await st(page, 's.started = true; s.py = 4; s.px = 4; s.lanes[4].items = [];');
-    await page.waitForFunction(n => currentGame.instance._state().lives === n, 2 - i);
-  }
-  await expect(page.locator('.arcade-over')).toContainText('1 of 12 stones', { timeout: 10_000 });
-  expect(await page.evaluate(() => Storage.getHighScore('frogger'))).toBeGreaterThan(100);
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowUp');
+  await expect(hud(page)).toContainText('1/12');
+  await page.waitForFunction(() => currentGame.instance._state().carrying === true);   // back at the ark with the next stone
+  // A cart in the carrier's way knocks the stone down.
+  await st(page, 's.py = 8; s.px = 4; s.lanes[8].items = [{ x: 4, len: 2, look: 0 }];');
+  await expect(page.locator('.arcade-banner')).toContainText('cart', { timeout: 5_000 });
+  // Then the day runs out and the water returns.
+  await st(page, 's.time = 0.3;');
+  await expect(page.locator('.arcade-over')).toContainText('1 of 12 stones reached Gilgal', { timeout: 10_000 });
+  await expect(page.locator('.arcade-over')).toContainText('Joshua 4:18');
+  expect(await page.evaluate(() => Storage.getHighScore('frogger'))).toBeGreaterThanOrEqual(100);
   await page.click('.arcade-restart');
-  await expect(hud(page)).toContainText('Stones 0/12');
+  await expect(hud(page)).toContainText('0/12');
 });
 
-test('Manna Maze: gather manna, get caught, and gather again', async ({ page }) => {
+test('Manna Maze: gather manna, use the side tunnel, get caught, and gather again', async ({ page }) => {
   await openGame(page, 'pacman');
   await st(page, 's.hazards.forEach(h => { h.wait = 1e9; });');
   await page.keyboard.press('ArrowLeft');
   await expect(hud(page)).toContainText('Score: 30', { timeout: 5_000 });
   await expect(hud(page)).toContainText('Day 1');
+  // Walk left into the tunnel and come out on the right.
+  await st(page, 'Object.assign(s.player, { x: 1, y: MannaMazeLogic.TUNNEL, dir: "left", want: "left", t: 0, moving: true });');
+  await page.waitForFunction(() => currentGame.instance._state().player.x >= MannaMazeLogic.CFG.COLS - 3, null, { timeout: 5_000 });
   await st(page, 's.lives = 1; const h = s.hazards[0]; h.inDen = false; h.fright = false; h.x = s.player.x; h.y = s.player.y; h.t = 0;');
   await expect(page.locator('.arcade-over')).toContainText('Manna Maze', { timeout: 10_000 });
   await expect(page.locator('.arcade-over')).toContainText('Exodus 16:18');
-  expect(await page.evaluate(() => Storage.getHighScore('pacman'))).toBe(30);
+  expect(await page.evaluate(() => Storage.getHighScore('pacman'))).toBeGreaterThanOrEqual(30);
   await page.click('.arcade-restart');
   await expect(hud(page)).toContainText('Score: 0');
 });
 
-test('Armor of God: clear a wave to put on the belt of truth, then fall to the fiery darts', async ({ page }) => {
+test('Armor of God: named temptations; clear a wave for the belt of truth, then fall to the fiery darts', async ({ page }) => {
   await openGame(page, 'galaga');
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('Temptations like Fear, Doubt and Pride');
   await expect(page.locator('.arcade-pill')).toHaveCount(6);
+  expect(await st(page, 'return s.foes.every(f => typeof f.name === "string" && f.name.length > 2)')).toBe(true);
   await page.keyboard.down('ArrowRight');
   await page.waitForTimeout(150);
   await page.keyboard.up('ArrowRight');
   expect(await st(page, 'return s.started && s.px > s.cfg.W / 2')).toBe(true);
+  // Drag past the edge of the field and let go off it: the drag keeps steering and ends cleanly.
+  const box = await page.locator('.arcade-canvas').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.8);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 40, box.y + box.height * 0.8, { steps: 6 });
+  await page.waitForFunction(() => currentGame.instance._state().px < 40, null, { timeout: 5_000 });
+  await page.mouse.up();
+  expect(await st(page, 'return s.input.target')).toBe(null);
   await st(page, 's.foes.forEach(f => { f.hp = 0; });');
   await expect(page.locator('.arcade-pill[data-piece="belt"]')).toHaveClass(/on/);
   await expect(hud(page)).toContainText('Wave 2', { timeout: 6_000 });
@@ -93,16 +125,23 @@ test('Armor of God: clear a wave to put on the belt of truth, then fall to the f
   await expect(page.locator('.arcade-pill.on')).toHaveCount(0);
 });
 
-test("David's Slingshot: pull back and sling, fell the giant, then run out of stones", async ({ page }) => {
+test("David's Slingshot: pull back and sling, even past the edge of the field; fell the giant; run out of stones", async ({ page }) => {
   await openGame(page, 'slingshot');
   await expect(hud(page)).toContainText('Round 1');
-  // A real pull-back-and-release on the canvas throws a stone.
+  // Pull back and let go well outside the canvas: the stone still flies.
   const box = await page.locator('.arcade-canvas').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.6);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 60, box.y + box.height + 80, { steps: 8 });
+  await page.mouse.up();
+  expect(await st(page, 'return s.stones')).toBe(4);
+  await page.waitForFunction(() => currentGame.instance._state().phase === 'aim');
+  // A normal pull-back-and-release inside the field.
   await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.6);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.75, { steps: 5 });
   await page.mouse.up();
-  expect(await st(page, 'return s.stones')).toBe(4);
+  expect(await st(page, 'return s.stones')).toBe(3);
   await page.waitForFunction(() => currentGame.instance._state().phase === 'aim');
   // Now a throw that the rules say reaches the forehead.
   await page.evaluate(() => {
@@ -123,24 +162,96 @@ test("David's Slingshot: pull back and sling, fell the giant, then run out of st
   expect(await page.evaluate(() => Storage.getHighScore('slingshot'))).toBeGreaterThanOrEqual(100);
 });
 
-test('Jericho Defense: place a post by tapping, hold a day, and hold all seven', async ({ page }) => {
+test('Jericho March: line up the march, march in step, stay silent, then shout and the wall falls', async ({ page }) => {
   await openGame(page, 'towerdefense');
-  await expect(page.locator('.arcade-tool[data-tool="watchman"]')).toHaveClass(/active/);
-  // Tap the square at column 2, row 3 (beside the road).
-  const box = await page.locator('.arcade-canvas').boundingBox();
-  const cell = box.width / 9;
-  await page.mouse.click(box.x + cell * 2.5, box.y + cell * 3.5);
-  expect(await st(page, 'return s.posts.length')).toBe(1);
-  await expect(hud(page)).toContainText('80 gold');
-  await page.click('.arcade-tool[data-tool="go"]');
-  await expect(hud(page)).toContainText('Day 1/7');
-  expect(await st(page, 'return s.phase')).toBe('wave');
-  // Skip ahead to the last day and clear it.
-  await st(page, 's.phase = "build"; s.day = 6; JerichoDefenseLogic.startDay(s); s.queue = []; s.raiders = [];');
-  await expect(page.locator('.arcade-over')).toContainText('wall fell down flat', { timeout: 10_000 });
-  expect(await page.evaluate(() => Storage.getHighScore('towerdefense'))).toBeGreaterThan(0);
+  // Line up front to back; a wrong pick shows a hint.
+  await page.click('.jm-piece[data-piece="ark"]');
+  await expect(page.locator('.jm-msg')).toContainText('armed men');
+  for (const p of ['armed', 'priests', 'ark', 'rereward']) await page.click(`.jm-piece[data-piece="${p}"]`);
+  await expect(page.locator('.jm-slots li.filled')).toHaveCount(4);
+  await page.click('[data-go]');
+  await expect(hud(page)).toContainText('Day 1 of 7');
+  // Shouting now breaks the silence.
+  await page.locator('.jm-shout').dispatchEvent('pointerdown');
+  expect(await st(page, 'return s.noise')).toBe(1);
+  await expect(page.locator('.arcade-banner')).toContainText('Joshua 6:10');
+  // Hit the first note with the right key, right on time.
+  await page.waitForFunction(() => { const s = currentGame.instance._state(); return s.notes[0] && s.clock >= s.notes[0].t - 0.02; });
+  const kind = await st(page, 'return s.notes[0].kind');
+  await page.keyboard.press(kind === 'horn' ? 'ArrowRight' : 'ArrowLeft');
+  expect(await st(page, 'return s.notes[0].res')).toMatch(/perfect|good/);
+  // Skip to the end of the seventh day: Joshua says shout.
+  await st(page, 's.day = 7; s.phase = "shout"; s.shoutAt = s.clock;');
+  await expect(page.locator('.jm-shout')).toHaveClass(/ready/, { timeout: 5_000 });
+  await page.keyboard.press('s');
+  await expect(page.locator('.arcade-over')).toContainText('The wall fell down flat', { timeout: 10_000 });
+  await expect(page.locator('.arcade-over')).toContainText('Joshua 6:20');
+  expect(await page.evaluate(() => Storage.getHighScore('towerdefense'))).toBeGreaterThan(1000);
   await page.click('.arcade-restart');
-  await expect(hud(page)).toContainText('Day 0/7');
+  await expect(page.locator('.jm-piece')).toHaveCount(4);
+});
+
+test('Jericho March: missing every note makes the march fall out of step, and the day starts again', async ({ page }) => {
+  await openGame(page, 'towerdefense');
+  for (const p of ['armed', 'priests', 'ark', 'rereward']) await page.click(`.jm-piece[data-piece="${p}"]`);
+  await page.click('[data-go]');
+  await st(page, 's.steady = 5;');
+  await expect(page.locator('.jm-note')).toContainText('fell out of step', { timeout: 10_000 });
+  await expect(page.locator('[data-go]')).toContainText('March day 1');
+});
+
+test('Down the Steep Place: one tap jumps the whole herd, and they run down into the sea', async ({ page }) => {
+  await openGame(page, 'swine');
+  await expect(hud(page)).toContainText('Tap to start');
+  await page.keyboard.press('Space');
+  expect(await st(page, 'return s.started')).toBe(true);
+  // One rock well ahead, nothing else, so a slow test machine can't run the herd into anything early.
+  await st(page, 's.obstacles = [{ x: s.x + 700, kind: "rock", hp: 1, w: 18, h: 15 }];');
+  await page.waitForFunction(() => currentGame.instance._state().pigs.every(p => p.y === 0 && !p.pending));
+  // Jump the next obstacle with the button at a good moment, and nobody falls.
+  // Press the Jump button (inside the page, frame by frame, so a busy test machine can't make us late).
+  await page.evaluate(() => new Promise(done => {
+    const tick = () => {
+      const s = currentGame.instance._state(), o = s.obstacles.find(x => x.x > s.x);
+      if (o && o.x - s.x <= 60) {
+        s.obstacles = s.obstacles.filter(x => x === o || x.x < s.x);   // just this one obstacle, then a clear run
+        const b = document.querySelector('[data-ctl="jump"]');
+        b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7 }));
+        b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7 }));
+        done();
+      } else requestAnimationFrame(tick);
+    };
+    tick();
+  }));
+  await page.waitForTimeout(2500);
+  expect(await st(page, 'return s.lost')).toBe(0);
+  // Skip to the cliff.
+  await st(page, 's.obstacles = []; s.x = s.cfg.course - 40;');
+  await expect(page.locator('.arcade-over')).toContainText('two thousand', { timeout: 15_000 });
+  await expect(page.locator('.arcade-over')).toContainText('Mark 5:19');
+  expect(await page.evaluate(() => Storage.getHighScore('swine'))).toBe(2000);
+});
+
+test('Count the Stars: tap stars to count them, three nights, then the sky fills', async ({ page }) => {
+  await openGame(page, 'stars');
+  await page.click('[data-go]');
+  await expect(hud(page)).toContainText('Night 1 of 3');
+  await page.waitForFunction(() => currentGame.instance._state().stars.some(o => o.age > 0.4));
+  // Click right on a star (in screen coordinates) to count it.
+  const pt = await page.evaluate(() => {
+    const s = currentGame.instance._state(), o = s.stars.find(x => x.age > 0.4);
+    const r = document.querySelector('.arcade-canvas').getBoundingClientRect();
+    return { x: r.left + o.x / 360 * r.width, y: r.top + o.y / 480 * r.height };
+  });
+  await page.mouse.click(pt.x, pt.y);
+  await expect(hud(page)).toContainText('1 counted');
+  // Finish the nights quickly.
+  for (let n = 0; n < 3; n++) {
+    await st(page, 's.nightT = s.cfg.nightLength; s.stars = [];');
+    if (n < 2) { await page.click('[data-go]'); await expect(hud(page)).toContainText(`Night ${n + 2} of 3`); }
+  }
+  await expect(page.locator('.arcade-over')).toContainText('Genesis 15:5', { timeout: 10_000 });
+  expect(await page.evaluate(() => Storage.getHighScore('stars'))).toBeGreaterThanOrEqual(1);
 });
 
 test('Sudoku: pick a size, play with the pad and the keyboard, and solve it', async ({ page }) => {

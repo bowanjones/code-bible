@@ -59,24 +59,54 @@ const ArcadeUtil = {
   // Maps pointer/touch events on a canvas to a simple onDown/onMove/onUp callback set,
   // with coordinates converted into the canvas's own internal (unscaled) pixel space.
   bindPointer(canvas, { onDown, onMove, onUp } = {}) {
+    // Once a press starts on the canvas, the drag is followed on the whole window until the
+    // finger or button lets go, even if it wanders off the canvas (or the canvas edge).
+    // Points outside the canvas come back in canvas pixels, possibly beyond 0..width.
     function toLocal(e) {
       const rect = canvas.getBoundingClientRect();
       const scaleX = (canvas.logicalWidth || canvas.width) / rect.width;
       const scaleY = (canvas.logicalHeight || canvas.height) / rect.height;
       return { x: (e.clientX - rect.left) * scaleX, y: (e.clientY - rect.top) * scaleY };
     }
-    const down = e => { e.preventDefault(); onDown && onDown(toLocal(e)); };
-    const move = e => { e.preventDefault(); onMove && onMove(toLocal(e)); };
-    const up = e => { e.preventDefault(); onUp && onUp(toLocal(e)); };
+    let active = null;
+    const move = e => {
+      if (active == null || e.pointerId !== active) return;
+      if (e.cancelable) e.preventDefault();
+      onMove && onMove(toLocal(e));
+    };
+    const hover = e => { if (active == null && onMove) onMove(toLocal(e)); };
+    const finish = e => {
+      if (active == null || e.pointerId !== active) return;
+      active = null;
+      stopWindow();
+      onUp && onUp(toLocal(e));
+    };
+    const lost = () => { if (active == null) return; active = null; stopWindow(); onUp && onUp(null); };
+    const stopWindow = () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', finish, true);
+      window.removeEventListener('blur', lost);
+    };
+    const down = e => {
+      if (e.button > 0) return;
+      e.preventDefault();
+      if (active != null) lost();
+      active = e.pointerId;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* fine: the window listeners still follow it */ }
+      window.addEventListener('pointermove', move, { capture: true, passive: false });
+      window.addEventListener('pointerup', finish, true);
+      window.addEventListener('pointercancel', finish, true);
+      window.addEventListener('blur', lost);
+      onDown && onDown(toLocal(e));
+    };
+    canvas.style.touchAction = 'none';
     canvas.addEventListener('pointerdown', down);
-    canvas.addEventListener('pointermove', move);
-    canvas.addEventListener('pointerup', up);
-    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('pointermove', hover);
     return () => {
+      stopWindow();
       canvas.removeEventListener('pointerdown', down);
-      canvas.removeEventListener('pointermove', move);
-      canvas.removeEventListener('pointerup', up);
-      canvas.removeEventListener('pointercancel', up);
+      canvas.removeEventListener('pointermove', hover);
     };
   },
 

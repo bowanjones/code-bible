@@ -353,7 +353,13 @@ GameRegistry.register({
     // ---- input and loop ----
     const unbindPointer = ArcadeUtil.bindPointer(canvas, {
       onDown: p => { if (state.phase === 'aim' && !state.over) aim = { sx: p.x, sy: p.y, x: p.x, y: p.y }; },
-      onMove: p => { if (aim) { aim.x = p.x; aim.y = p.y; } },
+      onMove: p => {
+        if (!aim) return;
+        // Keep the pull within a sling's reach, wherever the finger goes (even off the field).
+        const MAX = C.maxSpeed / 3.4, dx = p.x - aim.sx, dy = p.y - aim.sy, d = Math.hypot(dx, dy);
+        const k = d > MAX ? MAX / d : 1;
+        aim.x = aim.sx + dx * k; aim.y = aim.sy + dy * k;
+      },
       onUp: () => { if (aim) { throwStone(); aim = null; } }
     });
     function onKey(e) {

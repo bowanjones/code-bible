@@ -112,3 +112,11 @@ test('a steady player earns the whole armor of God', () => {
   }
   assert.ok(wins >= 4, `only ${wins} of 5 bot runs earned all six pieces`);
 });
+
+test('the enemies are named temptations', () => {
+  const s = L.newState(seeded(3));
+  const all = Object.values(L.NAMES).flat();
+  assert.ok(s.foes.every(f => all.includes(f.name)));
+  assert.ok(all.includes('Fear') && all.includes('Doubt') && all.includes('Pride') && all.includes('Envy'));
+  assert.ok(new Set(s.foes.map(f => f.name)).size >= 3, 'a wave shows several different temptations');
+});
