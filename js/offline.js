@@ -3,7 +3,8 @@
 //
 //   - Registers the service worker (sw.js), and shows a small "new version" bar when an
 //     update has been installed, so the reader can refresh when it suits them instead of
-//     the page reloading under them.
+//     the page reloading under them. It looks for a new version each time the app comes
+//     back into view, so a home-screen app that only resumes still gets updates.
 //   - Shows an "Offline" pill while there is no connection. Nothing else changes: all
 //     progress, notes and goals are saved on this device first, and cloud.js syncs them
 //     to the account when the connection comes back.
@@ -30,10 +31,33 @@ const Offline = {
   registerWorker() {
     if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
     const hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js').then(reg => { this.registration = reg; }).catch(() => {});
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (hadController) this.showUpdateBar();
     });
+    // A phone app added to the home screen usually just resumes instead of reopening, so the
+    // browser never looks for a new version. Look whenever the app comes back into view (at
+    // most once a minute), and every hour while it stays open.
+    const check = () => this.checkForUpdate();
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pageshow', check);
+    window.addEventListener('focus', check);
+    setInterval(check, 60 * 60 * 1000);
+  },
+
+  UPDATE_CHECK_GAP: 60 * 1000,
+  lastUpdateCheck: 0,
+
+  // Ask the browser to fetch sw.js again. If it changed, the new worker installs and takes
+  // over, and 'controllerchange' shows the "new version" bar. Returns whether it checked.
+  checkForUpdate(now = Date.now()) {
+    const reg = this.registration;
+    if (!reg || typeof reg.update !== 'function') return false;
+    if (document.visibilityState === 'hidden' || navigator.onLine === false) return false;
+    if (now - this.lastUpdateCheck < this.UPDATE_CHECK_GAP) return false;
+    this.lastUpdateCheck = now;
+    Promise.resolve().then(() => reg.update()).catch(() => {});
+    return true;
   },
 
   showUpdateBar() {
