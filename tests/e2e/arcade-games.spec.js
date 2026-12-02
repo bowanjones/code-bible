@@ -402,3 +402,36 @@ test("Nehemiah's Wall: how-to, place and upgrade a post, auto waves, pause, spee
   expect(await page.evaluate(() => Storage.getHighScore('nehemiah'))).toBeGreaterThan(0);
   expect(await page.evaluate(() => Storage.getHighScore('towerdefense'))).toBe(0);
 });
+
+test('The Ten Commandments: place them by tapping and dragging, then the quiz', async ({ page }) => {
+  await openGame(page, 'commandments');
+  await expect(page.locator('.tc-card')).toHaveCount(10);
+  // A wrong place shakes and explains.
+  await page.click('.tc-card[data-n="4"]');
+  await page.click('.tc-slot[data-slot="5"]');
+  await expect(page.locator('.tc-say')).toContainText('fourth one');
+  // Tap the right place: it shows the KJV words.
+  await page.click('.tc-slot[data-slot="4"]');
+  await expect(page.locator('.tc-slot[data-slot="4"]')).toHaveClass(/filled/);
+  await expect(page.locator('.tc-say')).toContainText('Remember the sabbath day');
+  // Drag one onto its place.
+  const card = page.locator('.tc-card[data-n="1"]'), slot = page.locator('.tc-slot[data-slot="1"]');
+  const a = await card.boundingBox(), b = await slot.boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 10 }); await page.mouse.up();
+  await expect(slot).toHaveClass(/filled/);
+  // The rest by tapping.
+  for (const n of [2, 3, 5, 6, 7, 8, 9, 10]) { await page.click(`.tc-card[data-n="${n}"]`); await page.click(`.tc-slot[data-slot="${n}"]`); }
+  await page.click('[data-go]');
+  // The quiz: answer each one right (with a number key for the first).
+  for (let i = 0; i < 8; i++) {
+    await expect(page.locator('.tc-quiz')).toContainText(`${i + 1} of 8`);
+    const ans = await st(page, 'return s.quiz[s.qi].answer');
+    const idx = await st(page, 'return s.quiz[s.qi].options.indexOf(s.quiz[s.qi].answer)');
+    if (i === 0) await page.keyboard.press(String(idx + 1));
+    else await page.click(`.quiz-opt[data-n="${ans}"]`);
+    await expect(page.locator('.pk-say')).toContainText('Right!');
+  }
+  await expect(page.locator('.pk-end')).toContainText('8 / 8', { timeout: 10_000 });
+  expect(await page.evaluate(() => Storage.getHighScore('commandments'))).toBeGreaterThan(800);
+});

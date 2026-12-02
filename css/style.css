@@ -1226,3 +1226,25 @@ textarea.sh-comment{min-height:80px;}
 .nw-guide .arcade-restart{margin-top:6px;}
 .nw-ctl{margin:0 auto 8px;}
 .nw-ctl button{min-height:40px;}
+
+/* The Ten Commandments */
+.tc{max-width:440px; margin:0 auto; -webkit-user-select:none; user-select:none;}
+.tc-help{margin:0 0 8px;}
+.tc-tables{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:8px 0;}
+.tc-table{position:relative; padding:26px 7px 9px; border-radius:60px 60px 12px 12px; background:linear-gradient(160deg,#b9b2a4,#8f887b); box-shadow:inset 0 2px 0 rgba(255,255,255,.35), inset 0 -3px 0 rgba(0,0,0,.18), 0 6px 14px rgba(0,0,0,.18); display:grid; gap:5px;}
+.tc-arch{position:absolute; left:50%; top:8px; width:40%; height:8px; transform:translateX(-50%); border-radius:8px; background:rgba(0,0,0,.12);}
+.tc-slot{display:flex; align-items:center; gap:6px; min-height:44px; padding:4px 6px; border-radius:8px; border:1.5px dashed rgba(255,255,255,.55); background:rgba(255,255,255,.12); color:#2a2620; text-align:left; cursor:pointer; font:inherit; -webkit-tap-highlight-color:transparent;}
+.tc-slot.drop-hover{background:rgba(255,236,170,.5); border-style:solid; border-color:#e5b53a;}
+.tc-num{flex:0 0 auto; font-family:'Source Serif 4',serif; font-weight:800; font-size:13px; color:rgba(40,35,28,.7); min-width:22px;}
+.tc-words{font-family:'Source Serif 4',serif; font-size:12.5px; font-weight:700; line-height:1.2;}
+.tc-slot.filled{border-style:solid; border-color:rgba(60,50,35,.25); background:rgba(255,250,235,.55);}
+.tc-slot.pop{animation:wsPop .35s ease;}
+.tc-slot.shake{animation:wsMiss .35s ease; border-color:#c0392b;}
+.tc-say{min-height:38px; margin:6px 0; text-align:center; font-size:13.5px; font-family:'Source Serif 4',serif; color:var(--ink-soft);}
+.tc-say.good{color:var(--good);} .tc-say.bad{color:var(--bad);} .tc-say.info{color:var(--brass-deep);}
+.tc-bank{display:flex; flex-wrap:wrap; gap:6px; justify-content:center;}
+.tc-card{padding:9px 11px; min-height:40px; border-radius:10px; border:1.5px solid var(--line-strong); background:var(--parchment-raised); color:var(--ink); font-weight:700; font-size:13px; cursor:pointer; box-shadow:0 2px 0 var(--line-strong); touch-action:manipulation;}
+.tc-card.chosen{border-color:var(--brass-deep); background:var(--brass-tint); transform:translateY(-2px); box-shadow:0 4px 0 var(--brass);}
+.tc-timer{height:5px; border-radius:3px; background:var(--line); overflow:hidden; margin:0 0 8px;}
+.tc-timer > div{height:100%; width:100%; background:var(--brass); transition:width .1s linear;}
+@media (max-width:380px){ .tc-words{font-size:11.5px;} .tc-tables{gap:6px;} }
