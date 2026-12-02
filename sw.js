@@ -44,6 +44,7 @@ const CACHE_URLS = [
   'js/games/commandments.js',
   'js/games/noah.js',
   'js/games/jonah.js',
+  'js/games/gideon.js',
   'js/games/swine.js',
   'js/games/stars.js',
   'js/bible.js',

@@ -498,3 +498,33 @@ test('Jonah: throw the wares overboard, ride the great fish, and tell Nineveh', 
   await expect(page.locator('.arcade-over')).toContainText('Jonah 3:10');
   expect(await page.evaluate(() => Storage.getHighScore('jonah'))).toBeGreaterThan(500);
 });
+
+test("Gideon's 300: creep in while the watchman looks away, then do as Gideon does", async ({ page }) => {
+  await openGame(page, 'gideon');
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('Take your places');
+  // Move a company while he looks away (the button), and get spotted while he looks.
+  await st(page, 's.guard = "away"; s.guardT = 30;');
+  await page.locator('[data-co="0"]').dispatchEvent('pointerdown');
+  expect(await st(page, 'return s.pos[0]')).toBe(1);
+  await st(page, 's.guard = "looking"; s.guardT = 30;');
+  await page.keyboard.press('1');
+  expect(await st(page, 'return [s.pos[0], s.spotted].join()')).toBe('0,1');
+  await expect(page.locator('.arcade-banner')).toContainText('Spotted');
+  // Everyone else into place (key presses while he looks away).
+  await st(page, 's.guard = "away"; s.guardT = 30;');
+  for (const k of ['1', '1', '1', '2', '2', '2', '3', '3', '3']) await page.keyboard.press(k);
+  await expect(page.locator('.gd-act')).toHaveCount(4);
+  // Pressing during Gideon's demonstration does nothing.
+  await page.locator('[data-act="horn"]').dispatchEvent('pointerdown');
+  expect(await st(page, 'return s.input.length')).toBe(0);
+  // Repeat every round, the last one by key presses: 1 trumpets, 2 pitchers, 3 lamps, 4 shout.
+  for (let r = 0; r < 4; r++) {
+    await page.waitForFunction(() => currentGame.instance._state().phase === 'repeat', null, { timeout: 15_000 });
+    const seq = await st(page, 'return s.seq.slice()');
+    if (r < 3) for (const a of seq) await page.locator(`[data-act="${a}"]`).dispatchEvent('pointerdown');
+    else { expect(seq.join()).toBe('horn,jar,lamp,shout'); for (const k of ['1', '2', '3', '4']) await page.keyboard.press(k); }
+  }
+  await expect(page.locator('.arcade-over')).toContainText('fled', { timeout: 10_000 });
+  await expect(page.locator('.arcade-over')).toContainText('Judges 7:21');
+  expect(await page.evaluate(() => Storage.getHighScore('gideon'))).toBeGreaterThan(1000);
+});
