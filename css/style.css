@@ -1181,3 +1181,8 @@ textarea.sh-comment{min-height:80px;}
 .jm-shout{grid-column:1 / 3;}
 .jm-mute{position:static; grid-column:3; width:44px; height:46px; border-radius:12px;}
 .jm-panel{padding:8px;} .jm-card p{margin:4px 0;}
+
+/* ===== Games round 3 (games session): David's Slingshot cards ===== */
+.ds-panel .jm-card{text-align:left;}
+.ds-panel .jm-card h3,.ds-panel .jm-kicker{text-align:center;}
+.ds-note{background:var(--brass-tint); border-radius:8px; padding:6px 8px; font-size:13px !important;}

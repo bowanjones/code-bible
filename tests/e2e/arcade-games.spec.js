@@ -125,23 +125,24 @@ test('Armor of God: named temptations; clear a wave for the belt of truth, then 
   await expect(page.locator('.arcade-pill.on')).toHaveCount(0);
 });
 
-test("David's Slingshot: pull back and sling, even past the edge of the field; fell the giant; run out of stones", async ({ page }) => {
+test("David's Slingshot: aim from David only, pull past the edge, fell the giant, run out of stones", async ({ page }) => {
   await openGame(page, 'slingshot');
+  await expect(page.locator('.ds-panel')).toContainText('shield-bearer');
+  await expect(page.locator('.ds-panel')).toContainText('1 Samuel 17:7');
+  await page.click('[data-go]');
   await expect(hud(page)).toContainText('Round 1');
-  // Pull back and let go well outside the canvas: the stone still flies.
+  await page.waitForFunction(() => !currentGame.instance._state().paused);
+  await page.waitForTimeout(900);                                         // David gathers his five stones
   const box = await page.locator('.arcade-canvas').boundingBox();
-  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.6);
-  await page.mouse.down();
+  const k = box.width / 360, at = (x, y) => [box.x + x * k, box.y + y * k];
+  // Pressing the open field doesn't aim.
+  await page.mouse.move(...at(200, 200)); await page.mouse.down(); await page.mouse.move(...at(150, 260), { steps: 4 }); await page.mouse.up();
+  expect(await st(page, 'return s.stones')).toBe(5);
+  // Press on David's sling, pull back well past the edge of the field, and let go: the stone flies.
+  await page.mouse.move(...at(58, 318)); await page.mouse.down();
   await page.mouse.move(box.x - 60, box.y + box.height + 80, { steps: 8 });
   await page.mouse.up();
   expect(await st(page, 'return s.stones')).toBe(4);
-  await page.waitForFunction(() => currentGame.instance._state().phase === 'aim');
-  // A normal pull-back-and-release inside the field.
-  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.6);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.75, { steps: 5 });
-  await page.mouse.up();
-  expect(await st(page, 'return s.stones')).toBe(3);
   await page.waitForFunction(() => currentGame.instance._state().phase === 'aim');
   // Now a throw that the rules say reaches the forehead.
   await page.evaluate(() => {
@@ -153,9 +154,11 @@ test("David's Slingshot: pull back and sling, even past the edge of the field; f
       if (ev.includes('forehead')) { L.launch(s, Math.cos(a) * p, Math.sin(a) * p); return; }
     }
   });
-  await expect(page.locator('[data-next]')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('[data-next]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.ds-panel')).toContainText('Round 1 won');
   await page.click('[data-next]');
   await expect(hud(page)).toContainText('Round 2');
+  await page.waitForTimeout(900);
   await st(page, 's.stones = 1; s.phase = "aim";');
   await st(page, 'SlingshotLogic.launch(s, 150, 0);');
   await expect(page.locator('.arcade-over')).toContainText('felled the giant 1 time', { timeout: 10_000 });

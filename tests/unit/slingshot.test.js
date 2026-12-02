@@ -102,3 +102,39 @@ test('every round up to round 10 can be won (wind, shield and all)', () => {
     }
   }
 });
+
+test('aiming starts only on David or his sling, not anywhere on the field', () => {
+  assert.ok(L.canGrab(C.sling.x, C.sling.y));
+  assert.ok(L.canGrab(46, 340), 'on David');
+  assert.ok(!L.canGrab(200, 200), 'the open sky');
+  assert.ok(!L.canGrab(300, 300), 'Goliath');
+});
+
+test('pulling back and down from the sling sends the stone up and forward, harder the further you pull', () => {
+  const near = L.pullVelocity(C.sling.x - 20, C.sling.y + 20);
+  const far = L.pullVelocity(C.sling.x - 70, C.sling.y + 70);
+  assert.ok(near.vx > 0 && near.vy < 0);
+  assert.ok(Math.hypot(far.vx, far.vy) > Math.hypot(near.vx, near.vy));
+  const tooFar = L.pullVelocity(C.sling.x - 900, C.sling.y + 900);
+  assert.ok(Math.abs(tooFar.pull - C.maxPull) < 1e-6, 'the pull is capped at a sling’s reach');
+});
+
+test('Goliath walks toward David from the very first round, and faster each round', () => {
+  const s = L.newState(seeded(1));
+  assert.ok(s.walk > 0);
+  const w1 = s.walk;
+  const x = s.gx;
+  for (let i = 0; i < 60; i++) L.step(s, 1 / 60);
+  assert.ok(s.gx < x);
+  s.phase = 'fallen'; L.nextRound(s);
+  assert.ok(s.walk > w1);
+  assert.ok(L.danger(s) >= 0 && L.danger(s) < 1);
+});
+
+test('from round 4 Goliath sways his head', () => {
+  const s = L.newState(seeded(1));
+  for (let r = 1; r < 4; r++) { s.phase = 'fallen'; L.nextRound(s); }
+  const a = L.body(s).forehead.x;
+  s.t += 1.2;
+  assert.notEqual(L.body(s).forehead.x, a);
+});
