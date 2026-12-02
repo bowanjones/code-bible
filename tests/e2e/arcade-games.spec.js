@@ -348,3 +348,57 @@ test('Fill in the Blank: a round of ten verses ends with stars and a best score'
   await expect(page.locator('.pk-star.on')).toHaveCount(3);
   expect(await page.evaluate(() => Storage.getHighScore('fillblank'))).toBe(10);
 });
+
+test("Nehemiah's Wall: how-to, place and upgrade a post, auto waves, pause, speed, and the wall finished", async ({ page }) => {
+  await openGame(page, 'nehemiah');
+  await expect(page.locator('.nw-guide')).toContainText('Upgrade:');
+  await expect(page.locator('.nw-guide')).toContainText('Trumpeter');
+  await page.click('.nw-guide [data-go]');
+  await expect(page.locator('.nw-guide')).toHaveCount(0);
+  // Pick the spearman, tap a square beside the road.
+  await page.click('.nw-tool[data-tool="spear"]');
+  const box = await page.locator('.arcade-canvas').boundingBox();
+  const cell = box.width / 9;
+  await page.mouse.click(box.x + cell * 2.5, box.y + cell * 3.5);
+  expect(await st(page, 'return s.posts.map(p => p.kind).join()')).toBe('spear');
+  await expect(hud(page)).toContainText('55 silver');
+  // Tap it again: the info panel with its stats and the upgrade button.
+  await page.mouse.click(box.x + cell * 2.5, box.y + cell * 3.5);
+  await expect(page.locator('.nw-info')).toBeVisible();
+  await expect(page.locator('.nw-info')).toContainText('Spearman');
+  await expect(page.locator('.nw-info')).toContainText('Reach');
+  await expect(page.locator('.nw-info')).toContainText('trains this post');
+  await st(page, 's.silver += 100;');
+  await page.click('.nw-info [data-act="upgrade"]');
+  expect(await st(page, 'return s.posts[0].level')).toBe(2);
+  await expect(page.locator('.nw-info .nw-stars')).toContainText('★★☆');
+  // Start: the waves run by themselves.
+  await page.click('[data-act="go"]');
+  await expect(page.locator('[data-act="go"]')).toContainText('Pause');
+  await page.waitForFunction(() => currentGame.instance._state().raiders.length > 0);
+  // Pause freezes the raiders; Resume lets them go on.
+  await page.click('[data-act="go"]');
+  await expect(page.locator('[data-act="go"]')).toContainText('Resume');
+  const d = await st(page, 'return s.raiders[0].d');
+  await page.waitForTimeout(400);
+  expect(await st(page, 'return s.raiders[0].d')).toBe(d);
+  await page.click('[data-act="go"]');
+  // Speed: 1x -> 2x -> 3x -> 1x.
+  const speed = page.locator('[data-act="speed"]');
+  await expect(speed).toHaveText('1×');
+  await speed.click(); await expect(speed).toHaveText('2×');
+  expect(await page.evaluate(() => currentGame.instance._speed())).toBe(2);
+  await speed.click(); await expect(speed).toHaveText('3×');
+  await speed.click(); await expect(speed).toHaveText('1×');
+  // The next wave comes on its own after the breather.
+  await st(page, 's.queue = []; s.raiders = [];');
+  await expect(page.locator('[data-act="next"]')).toBeVisible();
+  await st(page, 's.breather = 0.2;');
+  await page.waitForFunction(() => currentGame.instance._state().wave === 2 && currentGame.instance._state().phase === 'wave');
+  // Skip to the end of the last wave.
+  await st(page, 's.wave = s.cfg.waves; s.queue = []; s.raiders = [];');
+  await expect(page.locator('.arcade-over')).toContainText('The wall is finished', { timeout: 10_000 });
+  await expect(page.locator('.arcade-over')).toContainText('Nehemiah 6:15');
+  expect(await page.evaluate(() => Storage.getHighScore('nehemiah'))).toBeGreaterThan(0);
+  expect(await page.evaluate(() => Storage.getHighScore('towerdefense'))).toBe(0);
+});

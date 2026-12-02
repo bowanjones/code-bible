@@ -40,6 +40,7 @@ const CACHE_URLS = [
   'js/games/pacman.js',
   'js/games/galaga.js',
   'js/games/towerdefense.js',
+  'js/games/nehemiah.js',
   'js/games/swine.js',
   'js/games/stars.js',
   'js/bible.js',
