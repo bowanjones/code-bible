@@ -281,26 +281,36 @@ test('Down the Steep Place: one tap jumps the whole herd, and they run down into
   expect(await page.evaluate(() => Storage.getHighScore('swine'))).toBe(2000);
 });
 
-test('Count the Stars: tap stars to count them, three nights, then the sky fills', async ({ page }) => {
+test('Count the Stars: one star at a time, tap it to count, misses cost hearts, then the sky fills', async ({ page }) => {
   await openGame(page, 'stars');
+  await expect(page.locator('.st-panel')).toContainText('tap it before it fades');
   await page.click('[data-go]');
-  await expect(hud(page)).toContainText('Night 1 of 3');
-  await page.waitForFunction(() => currentGame.instance._state().stars.some(o => o.age > 0.4));
-  // Click right on a star (in screen coordinates) to count it.
-  const pt = await page.evaluate(() => {
-    const s = currentGame.instance._state(), o = s.stars.find(x => x.age > 0.4);
+  await expect(hud(page)).toContainText('♥♥♥');
+  await page.waitForFunction(() => { const s = currentGame.instance._state(); return s.star && s.star.age > 0.1; });
+  // Click right on the star (in screen coordinates) to count it.
+  const at = () => page.evaluate(() => {
+    const s = currentGame.instance._state(), o = s.star;
     const r = document.querySelector('.arcade-canvas').getBoundingClientRect();
     return { x: r.left + o.x / 360 * r.width, y: r.top + o.y / 480 * r.height };
   });
+  let pt = await at();
   await page.mouse.click(pt.x, pt.y);
-  await expect(hud(page)).toContainText('1 counted');
-  // Finish the nights quickly.
-  for (let n = 0; n < 3; n++) {
-    await st(page, 's.nightT = s.cfg.nightLength; s.stars = [];');
-    if (n < 2) { await page.click('[data-go]'); await expect(hud(page)).toContainText(`Night ${n + 2} of 3`); }
-  }
+  await expect(hud(page)).toContainText('⭐ 1');
+  // The next one comes out; count it too.
+  await page.waitForFunction(() => { const s = currentGame.instance._state(); return s.star && s.star.age > 0.05; });
+  pt = await at();
+  await page.mouse.click(pt.x, pt.y);
+  await expect(hud(page)).toContainText('⭐ 2');
+  // Let one fade: a heart is lost.
+  await page.waitForFunction(() => currentGame.instance._state().star);
+  await st(page, 's.star.age = s.star.life - 0.01;');
+  await expect(hud(page)).toContainText('♥♥♡');
+  // Two more misses end the game, and the sky fills.
+  await st(page, 's.lives = 1;');
+  await page.waitForFunction(() => currentGame.instance._state().star);
+  await st(page, 's.star.age = s.star.life - 0.01;');
   await expect(page.locator('.arcade-over')).toContainText('Genesis 15:5', { timeout: 10_000 });
-  expect(await page.evaluate(() => Storage.getHighScore('stars'))).toBeGreaterThanOrEqual(1);
+  expect(await page.evaluate(() => Storage.getHighScore('stars'))).toBeGreaterThanOrEqual(2);
 });
 
 test('Sudoku: pick a size, play with the pad and the keyboard, and solve it', async ({ page }) => {
