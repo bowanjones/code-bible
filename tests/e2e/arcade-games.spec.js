@@ -125,14 +125,32 @@ test('Armor of God: named temptations; clear a wave for the belt of truth, then 
   await expect(page.locator('.arcade-pill.on')).toHaveCount(0);
 });
 
-test("David's Slingshot: aim from David only, pull past the edge, fell the giant, run out of stones", async ({ page }) => {
+// A throw that the rules say reaches the head, found by trying throws on a copy of the game.
+const slingAtHead = page => page.evaluate(() => {
+  const s = currentGame.instance._state(), L = SlingshotLogic;
+  for (let p = L.CFG.maxSpeed; p >= 300; p -= 10) for (let a = -1.3; a <= 0.1; a += 0.02) {
+    const c = JSON.parse(JSON.stringify(Object.assign({}, s, { rng: null }))); c.rng = () => 0.5;
+    L.launch(c, Math.cos(a) * p, Math.sin(a) * p);
+    const ev = []; for (let i = 0; i < 400 && c.phase === 'flying'; i++) ev.push(...L.step(c, 1 / 60));
+    if (ev.includes('forehead')) { L.launch(s, Math.cos(a) * p, Math.sin(a) * p); return true; }
+  }
+  return false;
+});
+
+test("David's Slingshot: the foe ladder, aim from David only, pull past the edge, beat the lion, unlock the bear", async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem('cb-slingshot-foes'));
   await openGame(page, 'slingshot');
-  await expect(page.locator('.ds-panel')).toContainText('shield-bearer');
-  await expect(page.locator('.ds-panel')).toContainText('1 Samuel 17:7');
+  // The foe ladder: only the lion is open.
+  await expect(page.locator('.ds-panel')).toContainText('Choose your foe');
+  await expect(page.locator('[data-foe="0"]')).toBeEnabled();
+  await expect(page.locator('[data-foe="1"]')).toBeDisabled();
   await page.click('[data-go]');
-  await expect(hud(page)).toContainText('Round 1');
+  await expect(page.locator('.ds-panel')).toContainText('1 Samuel 17:34');
+  await page.click('[data-go]');
+  await expect(hud(page)).toContainText('The Lion');
   await page.waitForFunction(() => !currentGame.instance._state().paused);
   await page.waitForTimeout(900);                                         // David gathers his five stones
+  await st(page, 's.walk = 0;');                                          // hold the lion still while we test aiming
   const box = await page.locator('.arcade-canvas').boundingBox();
   const k = box.width / 360, at = (x, y) => [box.x + x * k, box.y + y * k];
   // Pressing the open field doesn't aim.
@@ -144,25 +162,51 @@ test("David's Slingshot: aim from David only, pull past the edge, fell the giant
   await page.mouse.up();
   expect(await st(page, 'return s.stones')).toBe(4);
   await page.waitForFunction(() => currentGame.instance._state().phase === 'aim');
-  // Now a throw that the rules say reaches the forehead.
-  await page.evaluate(() => {
-    const s = currentGame.instance._state(), L = SlingshotLogic;
-    for (let p = L.CFG.maxSpeed; p >= 300; p -= 10) for (let a = -1.3; a <= 0.1; a += 0.02) {
-      const c = JSON.parse(JSON.stringify(Object.assign({}, s, { rng: null }))); c.rng = () => 0.5;
-      L.launch(c, Math.cos(a) * p, Math.sin(a) * p);
-      const ev = []; for (let i = 0; i < 400 && c.phase === 'flying'; i++) ev.push(...L.step(c, 1 / 60));
-      if (ev.includes('forehead')) { L.launch(s, Math.cos(a) * p, Math.sin(a) * p); return; }
+  // Two rounds against the lion.
+  for (let round = 1; round <= 2; round++) {
+    if (round === 2) { await page.click('[data-next]'); await expect(hud(page)).toContainText('Round 2/2'); await page.waitForTimeout(900); await st(page, 's.walk = 0;'); }
+    expect(await slingAtHead(page)).toBe(true);
+    if (round === 1) {
+      await expect(page.locator('[data-next]')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('.ds-panel')).toContainText('Round 1 of 2 won');
     }
-  });
-  await expect(page.locator('[data-next]')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.ds-panel')).toContainText('Round 1 won');
-  await page.click('[data-next]');
-  await expect(hud(page)).toContainText('Round 2');
+  }
+  // The lion is beaten: the bear is unlocked, and that is remembered.
+  await expect(page.locator('[data-next-foe]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.ds-panel')).toContainText('The Lion has fallen');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cb-slingshot-foes')).cleared)).toBe(1);
+  await page.click('[data-next-foe]');
+  await expect(page.locator('.ds-panel')).toContainText('The Bear');
+  expect(await page.evaluate(() => Storage.getHighScore('slingshot'))).toBeGreaterThan(0);
+});
+
+test("David's Slingshot: Goliath's shield-bearer, running out of stones, and Abishai's help against Ishbi-benob", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('cb-slingshot-foes', JSON.stringify({ cleared: 3 })));
+  await openGame(page, 'slingshot');
+  await expect(page.locator('[data-foe="3"]')).toBeEnabled();
+  await expect(page.locator('[data-foe="4"]')).toBeDisabled();
+  await page.click('[data-foe="2"]');
+  await expect(page.locator('.ds-panel')).toContainText('shield-bearer');
+  await expect(page.locator('.ds-panel')).toContainText('1 Samuel 17:7');
+  await page.click('[data-go]');
+  await expect(hud(page)).toContainText('Goliath of Gath · Round 1/4');
   await page.waitForTimeout(900);
   await st(page, 's.stones = 1; s.phase = "aim";');
   await st(page, 'SlingshotLogic.launch(s, 150, 0);');
-  await expect(page.locator('.arcade-over')).toContainText('felled the giant 1 time', { timeout: 10_000 });
-  expect(await page.evaluate(() => Storage.getHighScore('slingshot'))).toBeGreaterThanOrEqual(100);
+  await expect(page.locator('.arcade-over')).toContainText('Goliath of Gath still stands', { timeout: 10_000 });
+  await page.click('.arcade-over .arcade-restart');
+  await expect(page.locator('.ds-panel')).toContainText('Goliath of Gath');
+  // Ishbi-benob: hold on until Abishai comes.
+  await page.evaluate(() => currentGame.instance._stage(3));
+  await expect(page.locator('.ds-panel')).toContainText('Abishai');
+  await page.click('[data-go]');
+  await expect(hud(page)).toContainText('Abishai in');
+  await page.waitForTimeout(900);
+  await st(page, 's.roundT = s.hold - 0.3;');
+  await expect(page.locator('.arcade-banner')).toContainText('Abishai comes to help', { timeout: 5_000 });
+  await expect(page.locator('[data-next-foe]')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.ds-panel')).toContainText('Abishai the son of Zeruiah');
+  await expect(page.locator('.ds-panel')).toContainText('Saph');
 });
 
 test('Jericho March: line up the march, march in step, stay silent, then shout and the wall falls', async ({ page }) => {
