@@ -252,8 +252,23 @@ GameRegistry.register({
     const info = document.createElement('div');
     info.className = 'nw-info';
     info.hidden = true;
+    // The story so far: a line from Nehemiah after each wave, like the chapters of a book.
+    const STORY = [
+      '“So built we the wall; and all the wall was joined together unto the half thereof: for the people had a mind to work.” (Nehemiah 4:6)',
+      '“Nevertheless we made our prayer unto our God, and set a watch against them day and night” (Nehemiah 4:9)',
+      '“Be not ye afraid of them: remember the Lord, which is great and terrible” (Nehemiah 4:14)',
+      '“Every one with one of his hands wrought in the work, and with the other hand held a weapon.” (Nehemiah 4:17)',
+      '“In what place therefore ye hear the sound of the trumpet, resort ye thither unto us: our God shall fight for us.” (Nehemiah 4:20)',
+      '“Half of them held the spears from the rising of the morning till the stars appeared.” (Nehemiah 4:21)',
+      '“I am doing a great work, so that I cannot come down” (Nehemiah 6:3)',
+      '“Now therefore, O God, strengthen my hands.” (Nehemiah 6:9)'
+    ];
+    const story = document.createElement('p');
+    story.className = 'nw-story';
+    story.setAttribute('aria-live', 'polite');
     container.appendChild(hint);
     container.appendChild(hud.el);
+    container.appendChild(story);
     container.appendChild(ctl);
     container.appendChild(stage);
     container.appendChild(bar);
@@ -267,6 +282,7 @@ GameRegistry.register({
       if (overlay) { overlay.remove(); overlay = null; }
       overShown = false; tool = 'builder'; selected = null; speed = 1; flashes = []; pops = []; fallen = [];
       info.hidden = true;
+      story.textContent = '“Come, and let us build up the wall of Jerusalem” (Nehemiah 2:17)';
       showHowTo();
       refresh();
     }
@@ -596,7 +612,7 @@ GameRegistry.register({
         ev.forEach(e => {
           if (e === 'stopped') before.forEach(r => { if (r.hp <= 0 && r.down) { const p = L.at(r.d); fallen.push({ x: p.x * CELL, y: p.y * CELL - 8, life: 0.9, silver: L.RAIDERS[r.kind].silver }); r.down = false; } });
           if (e === 'harm' && navigator.vibrate) { try { navigator.vibrate(40); } catch (err) { /* not supported */ } }
-          if (e === 'wave-done' && !state.over) ArcadeUtil.toast(stage, `Wave ${state.wave} held! The wall rises. +${30 + state.wave * 8} silver`, 1800);
+          if (e === 'wave-done' && !state.over) { ArcadeUtil.toast(stage, `Wave ${state.wave} held! The wall rises. +${30 + state.wave * 8} silver`, 1800); story.textContent = STORY[Math.min(STORY.length - 1, state.wave - 1)]; story.classList.remove('new'); void story.offsetWidth; story.classList.add('new'); }
           if (e === 'wave') ArcadeUtil.toast(stage, state.wave === C.waves ? 'The last wave: their captain is with them!' : `Wave ${state.wave}!`, 1300);
         });
       }

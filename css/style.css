@@ -1347,3 +1347,6 @@ body.focus-read .listen-bar .la-human, body.focus-read .listen-bar .la-voice-btn
 .noah-quote{font-family:'Source Serif 4',serif; font-style:italic; font-size:14px;}
 .noah-done{background:var(--good-tint); color:var(--ink); border-radius:8px; padding:6px 8px; font-size:13px !important; font-family:'Source Serif 4',serif;}
 .noah-controls{margin-top:8px;}
+/* Nehemiah's Wall: the story line between waves */
+.nw-story{margin:0 0 8px; padding:6px 10px; border-left:3px solid var(--brass); background:var(--brass-tint); border-radius:6px; font-family:'Source Serif 4',serif; font-style:italic; font-size:13.5px; line-height:1.4; color:var(--ink);}
+.nw-story.new{animation:wsPop .4s ease;}
