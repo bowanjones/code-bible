@@ -1,16 +1,21 @@
 // frogger.js
-// "Jordan Crossing": carry twelve stones out of the dry bed of the Jordan to Gilgal.
-// “The priests that bare the ark of the covenant of the LORD stood firm on dry ground in the
-// midst of Jordan” (Joshua 3:17), while the waters from above “stood and rose up upon an heap”
-// (Joshua 3:16). “Take ye up every man of you a stone upon his shoulder” (Joshua 4:5), “and
-// those twelve stones, which they took out of Jordan, did Joshua pitch in Gilgal” (Joshua 4:20).
+// "Jordan Crossing": the river in flood, then the waters stand up, then twelve stones for Gilgal.
+// The game follows Joshua 2-4 in three acts:
+//   Act 1, the spies return: “So the two men returned, and descended from the mountain, and passed
+//     over, and came to Joshua” (Joshua 2:23). Jordan “overfloweth all his banks all the time of
+//     harvest” (3:15): hop across the flood on drifting logs and on stepping stones (some slip
+//     under for a moment: watch them wobble). Fall in and the current carries you back. Bring both
+//     spies over.
+//   Act 2, the waters stand up: “the waters which came down from above stood and rose up upon an
+//     heap” (3:16), and the priests “stood firm on dry ground in the midst of Jordan” (3:17).
+//     “Take ye up every man of you a stone upon his shoulder” (4:5): carry each stone from beside
+//     the ark up through the camp roads to Gilgal. Carts, herds of sheep and crowds cross the roads;
+//     if one bumps you, you drop the stone and start that trip again. The water is only held back
+//     for a day, and creeps back as the day goes on.
+//   Act 3, the memorial: “those twelve stones, which they took out of Jordan, did Joshua pitch in
+//     Gilgal” (4:20), and the waters return to their place (4:18).
 //
-// You start in the riverbed beside the ark with a stone on your shoulder. Walk up through the
-// camp roads (swipe, tap, the arrows, or the arrow keys) and set it on the memorial at Gilgal,
-// then you're back by the ark with the next stone. Carts, herds of sheep and crowds of people
-// cross the roads in lanes; if one bumps you, you drop your stone and start that trip again.
-// Nothing in this game is water you can walk into: the only water is the heap held back
-// upstream, and it creeps back as the day goes on. Twelve stones before it returns wins.
+// Outlines show only on the squares you can safely step onto right now.
 //
 // Built like Flappy Dove (see docs/ADDING_A_GAME.md): JordanCrossingLogic holds the rules and is
 // tested in Node (tests/unit/frogger.test.js); the registered game draws it.
@@ -18,16 +23,19 @@
 const JordanCrossingLogic = (() => {
   const CFG = Object.freeze({
     COLS: 9, ROWS: 12,
-    start: { x: 4, y: 10 },              // beside the ark, in the dry riverbed
+    start: { x: 4, y: 10 },              // act 2: beside the ark, in the dry riverbed
     ark: { x: 4, y: 11 },                // the priests and the ark (row 11 can't be walked on)
+    riverStart: { x: 4, y: 11 },         // act 1: the near bank, below the mountain
+    spies: 2,
     stonesToWin: 12,
     dayLength: 150,                      // seconds the water stays heaped up
     warnAt: 0.3,                         // the water starts visibly returning in the last 30%
     hopTime: 0.12,
-    bumpPause: 0.9, placePause: 0.45,
+    bumpPause: 0.9, placePause: 0.45, sweptPause: 1.1,
+    partTime: 4, memorialTime: 4.5,
     halfW: 0.3                           // the carrier's half width, in cells
   });
-  // Rows from the top: 0 Gilgal, 1 the camp's edge, 2-4 roads, 5 the riverbank,
+  // Act 2 rows from the top: 0 Gilgal, 1 the camp's edge, 2-4 roads, 5 the riverbank,
   // 6-8 roads, 9 the edge of the riverbed, 10 the riverbed, 11 the priests and the ark.
   const LANES = [
     null, null,
@@ -40,36 +48,71 @@ const JordanCrossingLogic = (() => {
     { kind: 'cart', dir: -1, speed: 1.7, len: 2, gap: 3.8 },
     null, null, null
   ];
+  // Act 1 rows from the top: 0 Joshua's camp, 1 the far bank, 2-3 flood, 4 a reedy bar,
+  // 5 stepping stones, 6-9 flood, 10 the near bank, 11 the foot of the mountain.
+  const RIVER = [
+    null, null,
+    { kind: 'logs', dir: 1, speed: 1.3, len: 3, gap: 2.4 },
+    { kind: 'logs', dir: -1, speed: 1.0, len: 2, gap: 2.2 },
+    null,
+    { kind: 'stones', cols: [0, 1, 2, 3, 4, 5, 6, 7, 8], sinkers: 4 },
+    { kind: 'logs', dir: -1, speed: 1.5, len: 2, gap: 2.6 },
+    { kind: 'logs', dir: 1, speed: 0.9, len: 3, gap: 2.0 },
+    { kind: 'stones', cols: [0, 2, 4, 6, 8], sinkers: 2 },
+    { kind: 'logs', dir: 1, speed: 1.15, len: 2, gap: 2.2 },
+    null, null
+  ];
   const SPAN = CFG.COLS + 6;            // things wrap round a loop a little wider than the field
+
+  function fill(def, s, mult) {
+    const items = [];
+    let x = -3 + s.rng() * 2;
+    while (x < SPAN - 3 - def.len) {
+      items.push({ x, len: def.len, look: Math.floor(s.rng() * 4) });
+      x += def.len + def.gap + s.rng() * 1.2;
+    }
+    return { kind: def.kind, dir: def.dir, speed: def.speed * mult, items };
+  }
 
   function makeLanes(s) {
     const mult = 1 + Math.floor(s.stones / 4) * 0.18;
-    s.lanes = LANES.map((def, row) => {
+    s.lanes = LANES.map((def, row) => def ? Object.assign(fill(def, s, mult), { row }) : null);
+  }
+
+  function makeRiver(s) {
+    const mult = 1 + s.spies * 0.15;
+    s.river = RIVER.map((def, row) => {
       if (!def) return null;
-      const items = [];
-      let x = -3 + s.rng() * 2;
-      while (x < SPAN - 3 - def.len) {
-        items.push({ x, len: def.len, look: Math.floor(s.rng() * 4) });
-        x += def.len + def.gap + s.rng() * 1.4;
-      }
-      return { kind: def.kind, dir: def.dir, speed: def.speed * mult, items, row };
+      if (def.kind === 'logs') return Object.assign(fill(def, s, mult), { row });
+      // stepping stones: some slip under the water for a moment, in turn
+      const picks = def.cols.slice().sort(() => s.rng() - 0.5).slice(0, def.sinkers);
+      return { kind: 'stones', row, stones: def.cols.map(c => ({ col: c, sinks: picks.includes(c), phase: s.rng() * 6, under: false })) };
     });
   }
 
   function newState(rng) {
     const s = {
-      cfg: CFG, rng: rng || Math.random,
-      stones: 0, score: 0, carrying: true,
-      px: CFG.start.x, py: CFG.start.y, best: CFG.start.y,
+      cfg: CFG, rng: rng || Math.random, act: 'river', actT: 0,
+      spies: 0, stones: 0, score: 0, carrying: false,
+      px: CFG.riverStart.x, py: CFG.riverStart.y, best: CFG.riverStart.y,
       time: CFG.dayLength, pause: 0, cause: null, over: false, won: false,
-      hop: null, t: 0, started: false, bumps: 0
+      hop: null, t: 0, started: false, bumps: 0, swept: 0, lanes: [], river: []
     };
+    makeRiver(s);
     makeLanes(s);
     return s;
   }
 
+  // Skip straight to act 2 (used when the spies are home, and by the tests).
+  function startCarry(s) {
+    s.act = 'carry'; s.actT = 0; s.started = false; s.time = CFG.dayLength;
+    s.px = CFG.start.x; s.py = CFG.start.y; s.best = CFG.start.y; s.carrying = true; s.pause = 0; s.cause = null; s.hop = null;
+    makeLanes(s);
+  }
+
   // How far the water has come back, 0 (held far upstream) to 1 (flowing again).
   function waterBack(s) {
+    if (s.act !== 'carry') return s.act === 'memorial' ? Math.min(1, s.actT / 3) : 0;
     const left = s.time / CFG.dayLength;
     return left >= CFG.warnAt ? 0 : 1 - left / CFG.warnAt;
   }
@@ -78,29 +121,57 @@ const JordanCrossingLogic = (() => {
     s.px = CFG.start.x; s.py = CFG.start.y; s.best = CFG.start.y;
     s.carrying = true; s.hop = null; s.cause = null;
   }
+  function backToBank(s) {
+    s.px = CFG.riverStart.x; s.py = CFG.riverStart.y; s.best = CFG.riverStart.y; s.hop = null; s.cause = null;
+  }
 
-  // Try a step. dir: 'up'|'down'|'left'|'right'. Events: 'step', 'forward', 'stone', 'faster', 'win'.
+  // ---- act 1: what holds you up in the flood ----
+  const isWater = (s, row) => !!(s.river[row]);
+  const stoneAt = (lane, x) => lane.stones.find(st => st.col === Math.round(x));
+  const logAt = (lane, x) => { const cx = x + 0.5; return lane.items.find(it => cx > it.x + 0.05 && cx < it.x + it.len - 0.05); };
+  // Would standing at (x, row) in the river be safe right now?
+  function supported(s, x, row) {
+    const lane = s.river[row];
+    if (!lane) return x >= -0.01 && x <= CFG.COLS - 0.99;
+    if (lane.kind === 'stones') { const st = stoneAt(lane, x); return !!(st && !st.under); }
+    return !!logAt(lane, x) && x > -0.45 && x < CFG.COLS - 0.55;
+  }
+
+  // Try a step. dir: 'up'|'down'|'left'|'right'. Events: 'step', 'forward', 'spy', 'parting',
+  // 'stone', 'faster', 'memorial'.
   function hop(s, dir) {
     const ev = [];
-    if (s.over || s.pause > 0) return ev;
+    if (s.over || s.pause > 0 || s.act === 'parting' || s.act === 'memorial') return ev;
     s.started = true;
     let nx = s.px, ny = s.py;
     if (dir === 'up') ny--; else if (dir === 'down') ny++;
     else if (dir === 'left') nx--; else if (dir === 'right') nx++;
-    if (ny < 0 || ny > CFG.start.y || nx < 0 || nx > CFG.COLS - 1) return ev;   // the priests' row is not for walking
+    const bottom = s.act === 'river' ? CFG.riverStart.y : CFG.start.y;           // the priests' row is not for walking
+    if (ny < 0 || ny > bottom || nx < -0.5 || nx > CFG.COLS - 0.5) return ev;
+    if (s.act === 'river' && (!isWater(s, ny) || (s.river[ny] && s.river[ny].kind === 'stones'))) nx = Math.max(0, Math.min(CFG.COLS - 1, Math.round(nx)));
+    if (s.act === 'carry') nx = Math.max(0, Math.min(CFG.COLS - 1, Math.round(nx)));
     s.hop = { fx: s.px, fy: s.py, t: 0 };
     s.px = nx; s.py = ny;
     ev.push('step');
     if (ny < s.best) { s.best = ny; s.score += 5; ev.push('forward'); }
-    if (ny === 0 && s.carrying) {
+    if (s.act === 'river' && ny === 0) {
+      s.spies++;
+      s.score += 150;
+      ev.push('spy');
+      if (s.spies >= CFG.spies) { s.act = 'parting'; s.actT = 0; s.score += Math.max(0, 300 - s.swept * 60); ev.push('parting'); return ev; }
+      makeRiver(s);
+      s.pause = CFG.placePause; s.cause = 'spy';
+      return ev;
+    }
+    if (s.act === 'carry' && ny === 0 && s.carrying) {
       s.carrying = false;
       s.stones++;
       s.score += 100;
       ev.push('stone');
       if (s.stones >= CFG.stonesToWin) {
-        s.won = true; s.over = true;
+        s.act = 'memorial'; s.actT = 0;
         s.score += Math.ceil(s.time) * 10 + 500;
-        ev.push('win');
+        ev.push('memorial');
         return ev;
       }
       if (s.stones % 4 === 0) { makeLanes(s); ev.push('faster'); }
@@ -114,20 +185,48 @@ const JordanCrossingLogic = (() => {
     return lane.items.find(it => cx + CFG.halfW > it.x && cx - CFG.halfW < it.x + it.len);
   }
 
-  // Advance by dt seconds. Events: 'bump', 'pickup', 'warn', 'flood'.
+  function moveItems(lane, dt) {
+    lane.items.forEach(it => {
+      it.x += lane.dir * lane.speed * dt;
+      if (lane.dir > 0 && it.x > SPAN - 3) it.x -= SPAN;
+      if (lane.dir < 0 && it.x + it.len < -3) it.x += SPAN;
+    });
+  }
+
+  // Advance by dt seconds. Events: 'bump', 'swept', 'pickup', 'warn', 'flood', 'carry', 'win'.
   function step(s, dt) {
     const ev = [];
     if (s.over) return ev;
-    s.t += dt;
+    s.t += dt; s.actT += dt;
     if (s.hop) { s.hop.t += dt; if (s.hop.t >= CFG.hopTime) s.hop = null; }
-    s.lanes.forEach(lane => {
-      if (!lane) return;
-      lane.items.forEach(it => {
-        it.x += lane.dir * lane.speed * dt;
-        if (lane.dir > 0 && it.x > SPAN - 3) it.x -= SPAN;
-        if (lane.dir < 0 && it.x + it.len < -3) it.x += SPAN;
+    if (s.act === 'parting') { if (s.actT >= CFG.partTime) { startCarry(s); ev.push('carry'); } return ev; }
+    if (s.act === 'memorial') { if (s.actT >= CFG.memorialTime) { s.won = true; s.over = true; ev.push('win'); } return ev; }
+    if (s.act === 'river') {
+      s.river.forEach(lane => {
+        if (!lane) return;
+        if (lane.kind === 'logs') moveItems(lane, dt);
+        else lane.stones.forEach(st => { if (st.sinks) { st.phase += dt; st.under = (st.phase % 6) > 4.6; } });
       });
-    });
+      if (s.pause > 0) {
+        s.pause -= dt;
+        if (s.pause <= 0) { s.pause = 0; backToBank(s); }
+        return ev;
+      }
+      const lane = s.river[s.py];
+      if (lane && lane.kind === 'logs' && !s.hop) {                       // ride the log
+        const it = logAt(lane, s.px);
+        if (it) s.px += lane.dir * lane.speed * dt;
+      }
+      if (!s.hop && !supported(s, s.px, s.py)) {
+        s.swept++;
+        s.cause = 'swept';
+        s.pause = CFG.sweptPause;
+        ev.push('swept');
+      }
+      return ev;
+    }
+    // act 2: carrying the stones
+    s.lanes.forEach(lane => { if (lane) moveItems(lane, dt); });
     if (!s.started) return ev;
     const wasWarm = waterBack(s) > 0;
     s.time -= dt;
@@ -149,21 +248,22 @@ const JordanCrossingLogic = (() => {
     return ev;
   }
 
-  // Is standing at (x, row) safe for a moment, with a margin? Used by the bot and the tests.
+  // Is standing at (x, row) safe for a moment, with a margin? Used by the outlines, the bot and the tests.
   function safeAt(s, x, row, margin) {
+    if (s.act === 'river') return supported(s, x, row);
     const lane = s.lanes[row];
     if (!lane) return true;
     const cx = x + 0.5, m = CFG.halfW + (margin == null ? 0.45 : margin);
     return !lane.items.some(it => cx + m > it.x && cx - m < it.x + it.len);
   }
 
-  return { CFG, LANES, SPAN, newState, hop, step, safeAt, waterBack };
+  return { CFG, LANES, RIVER, SPAN, newState, startCarry, hop, step, safeAt, supported, waterBack };
 })();
 
 GameRegistry.register({
   id: 'frogger',
   title: 'Jordan Crossing',
-  sub: 'Carry 12 stones to Gilgal',
+  sub: 'Cross the flood, then carry 12 stones to Gilgal',
   mount(container) {
     const L = JordanCrossingLogic, C = L.CFG;
     const CELL = 40, W = C.COLS * CELL, H = C.ROWS * CELL;
@@ -171,7 +271,11 @@ GameRegistry.register({
     const hint = document.createElement('p');
     hint.className = 'hint';
     hint.style.margin = '0 0 10px';
-    hint.innerHTML = '<strong>Carry each stone from the ark up to Gilgal.</strong> Dodge the carts, sheep and crowds, and hurry: the river is only held back for a day (Joshua 3–4).';
+    const HINTS = {
+      river: '<strong>The spies return (Joshua 2:23).</strong> Hop across the flooded Jordan on the drifting logs and the stepping stones. A dotted outline shows where you can safely step.',
+      carry: '<strong>Carry each stone from the ark up to Gilgal.</strong> Dodge the carts, sheep and crowds, and hurry: the river is only held back for a day (Joshua 3–4).'
+    };
+    hint.innerHTML = HINTS.river;
 
     const hud = ArcadeUtil.makeHud();
     const canvas = ArcadeUtil.makeCanvas(W, H, { hidpi: true });
@@ -187,20 +291,26 @@ GameRegistry.register({
     let state, overlay, overShown, shown = '', sparks = [], dust = [];
     let best = ArcadeUtil.bestScore('frogger');
 
-    function reset() {
+    // A lost day of carrying starts again with the carrying (the spies are already home).
+    function reset(toCarry) {
       state = L.newState();
+      if (toCarry === true) L.startCarry(state);
       if (overlay) { overlay.remove(); overlay = null; }
       overShown = false; shown = ''; sparks = []; dust = [];
+      hint.innerHTML = toCarry === true ? HINTS.carry : HINTS.river;
       updateHud();
     }
 
     function updateHud() {
       const secs = Math.ceil(state.time);
-      const key = [state.score, state.stones, secs, state.over].join('|');
+      const key = [state.score, state.stones, secs, state.over, state.act, state.spies].join('|');
       if (key === shown) return;
       shown = key;
       hud.setScore('Score: ' + state.score + '   ⭐ Best: ' + Math.max(best, state.score));
-      hud.setStatus(state.over ? (state.won ? 'Memorial complete!' : 'The water returned') : '\u{1FAA8} ' + state.stones + '/' + C.stonesToWin + '   ⏳ ' + secs + 's');
+      hud.setStatus(state.over ? (state.won ? 'Memorial complete!' : 'The water returned') :
+        state.act === 'river' ? `The flood · spies ${state.spies}/${C.spies}` :
+          state.act === 'parting' ? 'The waters stand up!' : state.act === 'memorial' ? 'Twelve stones at Gilgal' :
+            '\u{1FAA8} ' + state.stones + '/' + C.stonesToWin + '   ⏳ ' + secs + 's');
     }
 
     function doHop(dir) {
@@ -211,6 +321,11 @@ GameRegistry.register({
         if (state.stones === 6) ArcadeUtil.toast(stage, 'Six stones: half the tribes!', 1400);
       }
       if (ev.includes('faster')) ArcadeUtil.toast(stage, 'The roads get busier!', 1400);
+      if (ev.includes('spy') && state.act === 'river') ArcadeUtil.toast(stage, 'One spy is home! Now the other.', 1400);
+      if (ev.includes('spy') || ev.includes('stone')) {
+        const cx = (Math.round(state.px) + 0.5) * CELL;
+        for (let i = 0; i < 12; i++) sparks.push({ x: cx, y: CELL * 0.6, vx: (Math.random() - 0.5) * 140, vy: -Math.random() * 130, life: 0.8 });
+      }
       updateHud();
     }
 
@@ -224,7 +339,7 @@ GameRegistry.register({
         verse: state.won
           ? '“And those twelve stones, which they took out of Jordan, did Joshua pitch in Gilgal.” (Joshua 4:20)'
           : '“The waters of Jordan returned unto their place, and flowed over all his banks, as they did before.” (Joshua 4:18)',
-        button: 'Carry again', onRestart: reset,
+        button: state.won ? 'Play again' : 'Carry again', onRestart: () => reset(!state.won && state.act === 'carry'),
         celebrate: state.won ? 'confetti' : null
       });
     }
@@ -242,8 +357,6 @@ GameRegistry.register({
     function road(r) {
       const y = rowY(r);
       ctx.fillStyle = '#d8c08a'; ctx.fillRect(0, y, W, CELL);
-      ctx.fillStyle = 'rgba(120,90,40,0.18)';
-      ctx.fillRect(0, y + 9, W, 3); ctx.fillRect(0, y + CELL - 12, W, 3);      // wheel ruts
       ctx.fillStyle = 'rgba(120,90,40,0.12)';
       for (let i = 0; i < 12; i++) ctx.fillRect((i * 37 + r * 19) % W, y + 18 + (i % 3) * 4, 4, 2);
     }
@@ -379,17 +492,22 @@ GameRegistry.register({
         x = s.hop.fx + (s.px - s.hop.fx) * k; y = s.hop.fy + (s.py - s.hop.fy) * k;
       }
       const cx = (x + 0.5) * CELL, cy = (y + 0.5) * CELL;
-      const bumped = s.pause > 0 && s.cause !== 'placed';
+      const bumped = s.pause > 0 && s.cause !== 'placed' && s.cause !== 'spy';
+      if (s.cause === 'swept' && s.pause > 0) {                // carried off by the current
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2;
+        for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(cx, cy, 6 + k * 7 + (1 - s.pause) * 10, 0, Math.PI * 2); ctx.stroke(); }
+        return;
+      }
       const lift = s.hop ? Math.sin(Math.min(1, s.hop.t / C.hopTime) * Math.PI) * 5 : 0;
       ctx.save(); ctx.translate(cx, cy - lift);
       if (bumped) ctx.rotate(Math.sin(s.t * 30) * 0.25);
       ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.ellipse(0, 13 + lift, 11, 4, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#e2c35a'; ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.globalAlpha = 0.25; ctx.fill(); ctx.globalAlpha = 1;  // "this is you"
-      ctx.fillStyle = '#2f6d6a'; ArcadeUtil.roundRect(ctx, -9, -4, 18, 17, 6); ctx.fill();
+      ctx.fillStyle = s.act === 'river' ? '#7c3f58' : '#2f6d6a'; ArcadeUtil.roundRect(ctx, -9, -4, 18, 17, 6); ctx.fill();
       ctx.fillStyle = '#e2c35a'; ctx.fillRect(-9, 4, 18, 3);
       ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(0, -8, 6, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#efe6d2'; ctx.beginPath(); ctx.arc(0, -10, 6.4, Math.PI, 0); ctx.fill();
-      if (s.carrying) {                                         // the stone upon his shoulder
+      if (s.carrying && s.act === 'carry') {                    // the stone upon his shoulder
         ctx.fillStyle = '#9b978e'; ctx.beginPath(); ctx.ellipse(9, -13, 9, 7, -0.3, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.ellipse(6, -15, 3.5, 2, -0.3, 0, Math.PI * 2); ctx.fill();
       }
@@ -402,7 +520,123 @@ GameRegistry.register({
       }
     }
 
+    // ---- act 1: the river in flood ----
+    function flood(r, now, dir) {
+      const y = rowY(r);
+      const g = ctx.createLinearGradient(0, y, 0, y + CELL); g.addColorStop(0, '#2f78a8'); g.addColorStop(1, '#25628c');
+      ctx.fillStyle = g; ctx.fillRect(0, y, W, CELL);
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.5;
+      for (let i = 0; i < 6; i++) {                                         // ripples flowing with the current
+        const x = (((i * 67 + r * 31) + now / 1000 * 40 * (dir || 1)) % (W + 40) + W + 40) % (W + 40) - 20, yy = y + 8 + (i % 3) * 11;
+        ctx.beginPath(); ctx.moveTo(x, yy); ctx.quadraticCurveTo(x + 7, yy - 3, x + 14, yy); ctx.stroke();
+      }
+    }
+    function drawLog(it, r, now) {
+      const x = it.x * CELL, y = rowY(r), w = it.len * CELL;
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'; ArcadeUtil.roundRect(ctx, x + 3, y + 12, w - 4, 22, 10); ctx.fill();
+      ctx.fillStyle = '#7a5430'; ArcadeUtil.roundRect(ctx, x + 2, y + 8, w - 4, 24, 11); ctx.fill();
+      ctx.fillStyle = '#9b6d3f'; ctx.fillRect(x + 10, y + 12, w - 20, 4);
+      ctx.strokeStyle = 'rgba(60,40,20,0.5)'; ctx.lineWidth = 1;
+      for (let k = 18; k < w - 10; k += 22) { ctx.beginPath(); ctx.moveTo(x + k, y + 20); ctx.lineTo(x + k + 8, y + 22); ctx.stroke(); }
+      ctx.fillStyle = '#c49a6c'; ctx.beginPath(); ctx.ellipse(x + w - 5, y + 20, 4, 11, 0, 0, Math.PI * 2); ctx.fill();
+      if (it.look === 1) { ctx.strokeStyle = '#5d7a3c'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 14, y + 10); ctx.lineTo(x + 6, y + 2); ctx.stroke(); }   // a leafy branch
+    }
+    function drawStones(lane, r, now) {
+      const y = rowY(r);
+      lane.stones.forEach(st => {
+        const cx = (st.col + 0.5) * CELL, ph = st.phase % 6;
+        const wobble = st.sinks && ph > 3.6 && ph <= 4.6 ? Math.sin(now / 50) * 2 : 0;     // about to slip under
+        if (st.under) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(cx, y + 22, 12, 5, 0, 0, Math.PI * 2); ctx.stroke();
+          return;
+        }
+        ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.ellipse(cx + 1, y + 25, 15, 7, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = st.sinks ? '#8f8a80' : '#a8a39a'; ctx.beginPath(); ctx.ellipse(cx + wobble, y + 20, 15, 9, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.beginPath(); ctx.ellipse(cx - 4 + wobble, y + 16, 5, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+        if (st.sinks) { ctx.fillStyle = 'rgba(70,130,80,0.6)'; ctx.fillRect(cx - 8 + wobble, y + 23, 16, 2); }        // slippery moss
+      });
+    }
+    function riverScene(now) {
+      ground(0, '#9cbd6c', '#86a95a');                                     // Joshua's camp
+      ground(1, '#b3c97f', '#9fb76d');
+      [[18], [W - 52]].forEach(([x]) => {
+        ctx.fillStyle = '#efe4c8'; ctx.beginPath(); ctx.moveTo(x, 34); ctx.lineTo(x + 17, 8); ctx.lineTo(x + 34, 34); ctx.fill();
+      });
+      const jx = W / 2;                                                    // Joshua, waiting
+      ctx.fillStyle = '#6a3d8a'; ArcadeUtil.roundRect(ctx, jx - 7, 14, 14, 18, 5); ctx.fill();
+      ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(jx, 10, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(40,50,20,0.6)'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('JOSHUA', jx, 42); ctx.textAlign = 'start';
+      for (let k = 0; k < state.spies; k++) { ctx.fillStyle = '#2f6d6a'; ArcadeUtil.roundRect(ctx, jx + 16 + k * 16, 16, 12, 16, 4); ctx.fill(); ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(jx + 22 + k * 16, 12, 5, 0, Math.PI * 2); ctx.fill(); }
+      state.river.forEach((lane, r) => {
+        if (!lane) return;
+        flood(r, now, lane.dir);
+        if (lane.kind === 'logs') { ctx.save(); ctx.beginPath(); ctx.rect(0, rowY(r), W, CELL); ctx.clip(); lane.items.forEach(it => drawLog(it, r, now)); ctx.restore(); }
+        else drawStones(lane, r, now);
+      });
+      ground(4, '#9fb27a', '#8a9c66');                                     // a reedy bar in the middle
+      ctx.strokeStyle = '#5d7a3c'; ctx.lineWidth = 2;
+      for (let i = 0; i < 14; i++) { const x = 8 + i * 26, y = rowY(4) + 34; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.sin(now / 600 + i) * 3, y - 14 - (i % 3) * 4); ctx.stroke(); }
+      ground(10, '#c9b385', '#b39d70');                                    // the near bank
+      ground(11, '#a98f68', '#957d58');                                    // the foot of the mountain
+      ctx.fillStyle = 'rgba(80,60,40,0.4)'; ctx.font = 'bold 9px sans-serif'; ctx.fillText('FROM THE MOUNTAIN', 8, rowY(11) + 36);
+    }
+
+    // Dotted outlines on the squares you can step onto safely right now (and nowhere else).
+    function outlines(now) {
+      const s = state;
+      if (s.over || s.pause > 0 || s.hop || !(s.act === 'river' || s.act === 'carry')) return;
+      const a = 0.55 + Math.sin(now / 220) * 0.25;
+      ctx.strokeStyle = `rgba(255,244,190,${a})`; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+      [[0, -1], [-1, 0], [1, 0], [0, 1]].forEach(([dx, dy]) => {
+        const ny = s.py + dy;
+        let nx = s.px + dx;
+        const bottom = s.act === 'river' ? C.riverStart.y : C.start.y;
+        if (ny < 0 || ny > bottom || nx < -0.5 || nx > C.COLS - 0.5) return;
+        const onLogs = s.act === 'river' && s.river[ny] && s.river[ny].kind === 'logs';
+        if (!onLogs) nx = Math.max(0, Math.min(C.COLS - 1, Math.round(nx)));
+        const ok = s.act === 'river' ? L.supported(s, nx, ny) : L.safeAt(s, nx, ny, 0.2);
+        if (!ok) return;
+        ArcadeUtil.roundRect(ctx, nx * CELL + 4, ny * CELL + 4, CELL - 8, CELL - 8, 8); ctx.stroke();
+      });
+      ctx.setLineDash([]);
+    }
+
+    function storyBox(lines, y) {
+      ctx.fillStyle = 'rgba(20,30,45,0.82)'; ArcadeUtil.roundRect(ctx, 16, y, W - 32, 18 + lines.length * 17, 12); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+      lines.forEach((l, i) => { ctx.font = i === 0 ? 'bold 13px sans-serif' : 'italic 12px serif'; ctx.fillText(l, W / 2, y + 20 + i * 17); });
+      ctx.textAlign = 'start';
+    }
+
     function draw(now, dt) {
+      if (state.act === 'river') {
+        riverScene(now);
+        drawCarrier();
+        outlines(now);
+        drawSparks(dt);
+        if (!state.started) storyBox(['The spies return', '“So the two men returned, and descended from the', 'mountain, and passed over, and came to Joshua”', '(Joshua 2:23). Swipe up or press ↑ to start.'], H / 2 - 50);
+        return;
+      }
+      drawCarry(now, dt);
+      if (state.act === 'parting') {
+        const k = Math.min(1, state.actT / 1.5);
+        ctx.fillStyle = `rgba(47,120,168,${0.7 * (1 - k)})`; ctx.fillRect(0, rowY(5), W, rowY(12) - rowY(5));
+        storyBox(['The waters stand up', '“The waters which came down from above stood and', 'rose up upon an heap” (Joshua 3:16)', 'Now carry twelve stones up to Gilgal.'], 150);
+      }
+      if (state.act === 'memorial') {
+        storyBox(['Twelve stones at Gilgal', '“What mean these stones?” ... “Israel came over', 'this Jordan on dry land” (Joshua 4:21-22)'], 150);
+      }
+    }
+
+    function drawSparks(dt) {
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const p = sparks[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt;
+        if (p.life <= 0) { sparks.splice(i, 1); continue; }
+        ctx.fillStyle = '#e5b53a'; ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillRect(p.x - 2, p.y - 2, 4, 4); ctx.globalAlpha = 1;
+      }
+    }
+
+    function drawCarry(now, dt) {
       gilgal(now);
       [2, 3, 4, 6, 7, 8].forEach(road);
       ground(5, '#b9b07a', '#a39a66');                          // the bank: a safe place to stop
@@ -414,16 +648,13 @@ GameRegistry.register({
         ctx.restore();
       });
       drawCarrier();
-      for (let i = sparks.length - 1; i >= 0; i--) {
-        const p = sparks[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt;
-        if (p.life <= 0) { sparks.splice(i, 1); continue; }
-        ctx.fillStyle = '#e5b53a'; ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillRect(p.x - 2, p.y - 2, 4, 4); ctx.globalAlpha = 1;
-      }
+      outlines(now);
+      drawSparks(dt);
       // the day's time, along the bottom
       const frac = state.time / C.dayLength;
       ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, H - 5, W, 5);
       ctx.fillStyle = frac < C.warnAt ? '#2f7fb5' : '#e5b53a'; ctx.fillRect(0, H - 5, W * frac, 5);
-      if (!state.started && !state.over) {
+      if (!state.started && !state.over && state.act === 'carry') {
         ctx.fillStyle = 'rgba(20,30,45,0.78)'; ArcadeUtil.roundRect(ctx, W / 2 - 140, H / 2 - 34, 280, 60, 12); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center';
         ctx.fillText('Swipe up or press ↑ to start', W / 2, H / 2 - 9);
@@ -459,6 +690,8 @@ GameRegistry.register({
         if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { /* not supported */ } }
       }
       if (ev.includes('warn')) ArcadeUtil.toast(stage, 'The water is starting to come back. Hurry!', 1800);
+      if (ev.includes('swept')) ArcadeUtil.toast(stage, 'Into the flood! The current carries you back.', 1300);
+      if (ev.includes('carry')) hint.innerHTML = HINTS.carry;
       updateHud();
       if (state.over && !overShown) { overShown = true; setTimeout(() => { if (state.over && !overlay) showEnd(); }, state.won ? 700 : 900); }
       draw(now, dt);
@@ -467,7 +700,8 @@ GameRegistry.register({
     return {
       unmount() { stopLoop(); unbindSwipe(); unfit(); window.removeEventListener('keydown', onKey); },
       _state: () => state,
-      _hop: doHop
+      _hop: doHop,
+      _carry: () => { L.startCarry(state); hint.innerHTML = HINTS.carry; updateHud(); }
     };
   }
 });

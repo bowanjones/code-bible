@@ -59,6 +59,8 @@ test('Exodus Escape: running into a boulder ends the run', async ({ page }) => {
 
 test('Jordan Crossing: carry a stone from the ark to Gilgal, get bumped, and run out of day', async ({ page }) => {
   await openGame(page, 'frogger');
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('The spies return');
+  await page.evaluate(() => currentGame.instance._carry());                       // act 2 (act 1 has its own test)
   await expect(page.locator('#arcadeMount .hint').first()).toContainText('Carry each stone from the ark up to Gilgal');
   // Clear the roads so nothing bumps the carrier while we test the controls.
   await st(page, 's.lanes.forEach(l => { if (l) l.items = []; });');
@@ -698,4 +700,36 @@ test('Exodus Escape: real touch swipes change lanes, jump and slide; the desert 
   await st(page, 's.dist = ExodusEscapeLogic.CFG.desertEnd + ExodusEscapeLogic.CFG.parting - 1;');
   await expect(page.locator('.arcade-banner', { hasText: 'midst of the sea' })).toBeVisible({ timeout: 5_000 });
   await expect(hud(page)).toContainText('to the far shore');
+});
+
+test('Jordan Crossing: the spies cross the flood on logs and stepping stones, then the waters stand up', async ({ page }) => {
+  await openGame(page, 'frogger');
+  await expect(hud(page)).toContainText('spies 0/2');
+  // Onto the near bank, then a stepping stone that holds; outlines show only safe squares.
+  await page.keyboard.press('ArrowUp');
+  expect(await st(page, 'return s.py')).toBe(10);
+  await st(page, 's.river[9].items = [{ x: 3, len: 3, look: 0 }]; s.river[9].speed = 0;');
+  await page.keyboard.press('ArrowUp');
+  await page.waitForTimeout(300);
+  expect(await st(page, 'return [s.py, s.cause].join()')).toBe('9,');
+  // Open water carries you back.
+  await st(page, 's.river[8].stones.forEach(t => { t.under = true; t.sinks = true; t.phase = 5; });');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('.arcade-banner')).toContainText('current carries you back');
+  await page.waitForFunction(() => currentGame.instance._state().py === 11);
+  // Both spies home: the waters stand up, and act 2 begins.
+  await st(page, 's.py = 1; s.px = 4; s.pause = 0;');
+  await page.keyboard.press('ArrowUp');
+  await expect(hud(page)).toContainText('spies 1/2');
+  await page.waitForFunction(() => currentGame.instance._state().py === 11);
+  await st(page, 's.py = 1; s.px = 4;');
+  await page.keyboard.press('ArrowUp');
+  await expect(hud(page)).toContainText('The waters stand up');
+  await expect(hud(page)).toContainText('0/12', { timeout: 8_000 });
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('Carry each stone');
+  // The last stone: the memorial, then the result.
+  await st(page, 's.lanes.forEach(l => { if (l) l.items = []; }); s.stones = 11; s.started = true; s.py = 1; s.carrying = true;');
+  await page.keyboard.press('ArrowUp');
+  await expect(hud(page)).toContainText('Twelve stones at Gilgal');
+  await expect(page.locator('.arcade-over')).toContainText('All twelve stones', { timeout: 10_000 });
 });
