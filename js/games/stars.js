@@ -157,8 +157,8 @@ GameRegistry.register({
       const s = state, key = [s.counted, s.lives, s.streak, s.over, s.score].join('|');
       if (key === shown) return;
       shown = key;
-      hud.setScore('⭐ ' + s.counted + '   Score ' + s.score + '   Best: ' + Math.max(best, s.score));
-      hud.setStatus(s.over ? 'So shall thy seed be' : '♥'.repeat(Math.max(0, s.lives)) + '♡'.repeat(C.lives - Math.max(0, s.lives)) + (s.streak >= 3 ? `   \u{1F525}${s.streak} ×${L.multiplier(s.streak)}` : ''));
+      hud.setScore('⭐ ' + s.counted + ' · ' + s.score + ' pts · Best ' + Math.max(best, s.score));
+      hud.setStatus(s.over ? 'So shall thy seed be' : '♥'.repeat(Math.max(0, s.lives)) + '♡'.repeat(C.lives - Math.max(0, s.lives)) + (s.streak >= 3 ? ` · \u{1F525}${s.streak} ×${L.multiplier(s.streak)}` : ''));
     }
 
     function clearPanel() { if (panel) { panel.remove(); panel = null; } }
