@@ -1103,16 +1103,7 @@ textarea.sh-comment{min-height:80px;}
 .cw-clue{transition:background .15s ease, border-color .15s ease;}
 .cw-wrap .pk-end{margin-bottom:14px;}
 .cw-input{min-width:0; width:100%;} .cw-cell{min-width:0;} .cw-wrap .cw-grid{box-sizing:border-box; width:100%;}
-/* Connect the Dots polish */
-.cd-board{max-width:400px; margin:0 auto; padding:10px 10px 6px; background:var(--parchment-raised); border:1px solid var(--line); border-radius:14px; box-shadow:0 6px 18px rgba(20,28,40,.06); -webkit-user-select:none; user-select:none;}
-.cd-label{text-align:center; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-faint); margin:2px 0 4px;}
-.cd-finished .cd-label{color:var(--good); font-size:15px; letter-spacing:0; text-transform:none; animation:wsPop .4s ease;}
-.cd-ring{transform-box:fill-box; transform-origin:center; animation:cdPulse 1.2s ease-out infinite;}
-@keyframes cdPulse{0%{transform:scale(1); opacity:.9;} 100%{transform:scale(2.1); opacity:0;}}
-.cd-fill{opacity:0; animation:cdFill .8s ease forwards;}
-@keyframes cdFill{to{opacity:.18;}}
-.cd-done circle{transition:fill .2s ease;}
-@media (prefers-reduced-motion:reduce){ .cd-ring,.pk-star,.memory-card.turning,.pk-card{animation:none !important;} .pk-star{transform:none;} }
+@media (prefers-reduced-motion:reduce){ .pk-star,.memory-card.turning,.pk-card{animation:none !important;} .pk-star{transform:none;} }
 
 /* Arcade stage hugs its canvas, so banners centre on the playing field and never touch the screen edge */
 .arcade-stage{width:fit-content; max-width:100%; margin-left:auto; margin-right:auto;}
@@ -1290,3 +1281,46 @@ body.focus-read .listen-bar .la-human, body.focus-read .listen-bar .la-voice-btn
 .gd-pad.waiting .gd-act{opacity:.6;}
 .gd-acts{grid-template-columns:repeat(4,1fr);}
 .gd-acts .gd-btn{min-height:62px; font-size:12px;}
+
+/* ---- Games round 4 ---- */
+/* Connect the Dots: verse path */
+.vp-game{max-width:420px; margin:0 auto; -webkit-user-select:none; user-select:none;}
+.vp-levels{display:flex; gap:4px; justify-content:center; flex-wrap:wrap; margin:0 0 8px;}
+.vp-lv{display:flex; flex-direction:column; align-items:center; min-width:38px; padding:3px 4px; border:1px solid var(--line-strong); border-radius:9px; background:var(--parchment-raised); color:var(--ink); font:inherit; cursor:pointer; line-height:1.1;}
+.vp-lv b{font-size:14px;} .vp-lv small{font-size:10px; color:var(--brass); min-height:12px;}
+.vp-lv.on{border-color:var(--brass); box-shadow:0 0 0 2px var(--brass) inset;}
+.vp-lv:disabled{opacity:.45; cursor:default;}
+.vp-top{display:flex; justify-content:space-between; gap:8px; font-size:13px; color:var(--ink-soft); margin:0 2px 4px;}
+.vp-timebar{height:7px; border-radius:4px; background:var(--line); overflow:hidden; margin:0 0 6px;}
+.vp-timebar span{display:block; height:100%; background:var(--good); transition:width .2s linear;}
+.vp-timebar.low span{background:var(--bad);}
+.vp-board{position:relative; background:var(--parchment-raised); border:1px solid var(--line); border-radius:14px; box-shadow:0 6px 18px rgba(20,28,40,.06); overflow:hidden;}
+.vp-svg{display:block; width:100%; height:auto; max-height:62vh;}
+.vp-pic{opacity:.07; transition:opacity 1s ease;}
+.vp-board.won .vp-pic{opacity:.95;}
+.vp-board.won .vp-dot{opacity:.35; transition:opacity 1s ease;}
+.vp-board.won .vp-dot.used{opacity:.85;}
+.vp-line{stroke:var(--good); stroke-width:4; stroke-linecap:round;}
+.vp-rubber{stroke:var(--brass); stroke-width:3; stroke-dasharray:6 6; stroke-linecap:round;}
+.vp-dot{cursor:pointer; outline:none;}
+.vp-dot rect{fill:var(--input-bg); stroke:var(--line-strong); stroke-width:1.5; transition:fill .15s ease, stroke .15s ease;}
+.vp-dot text{font:700 13px system-ui,sans-serif; fill:var(--ink); pointer-events:none;}
+.vp-dot .vp-num{font-size:9px; fill:var(--good);}
+.vp-dot.used rect{fill:var(--good-tint); stroke:var(--good);}
+.vp-dot.last rect{stroke:var(--brass); stroke-width:3;}
+.vp-dot.glow rect{stroke:var(--brass); stroke-width:3; animation:vpGlow 1.1s ease-in-out infinite;}
+.vp-dot:focus-visible rect{stroke:var(--brass-deep); stroke-width:3;}
+.vp-dot.miss rect{fill:var(--bad-tint); stroke:var(--bad);}
+.vp-dot.miss{animation:wsMiss .3s ease;}
+@keyframes vpGlow{50%{fill:var(--brass-tint);}}
+.vp-verse{min-height:44px; margin:8px 4px 4px; text-align:center; font-family:'Source Serif 4',serif; font-size:16px; line-height:1.4; color:var(--ink);}
+.vp-verse .vp-rest{color:var(--ink-faint);} .vp-verse span{color:var(--ink-faint); font-size:13px;}
+.vp-actions{display:flex; gap:8px; justify-content:center;}
+.vp-panel .jm-card h3{margin-top:0;}
+.vp-kicker{text-transform:uppercase; letter-spacing:.06em; font-size:11px !important; font-weight:700; color:var(--brass);}
+.vp-quote{font-family:'Source Serif 4',serif; font-style:italic;}
+.vp-stars{font-size:30px; color:#e5b53a; letter-spacing:4px;} .vp-stars span{color:var(--line-strong);}
+.vp-btns{display:flex; flex-direction:column; gap:8px; margin-top:10px;}
+@media (prefers-reduced-motion:reduce){ .vp-dot.glow rect,.vp-dot.miss{animation:none;} }
+.vp-actions .secondary-btn{width:auto; margin-top:6px; padding:9px 16px;}
+.vp-btns .primary-btn,.vp-btns .secondary-btn{margin-top:0;}

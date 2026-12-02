@@ -528,3 +528,50 @@ test("Gideon's 300: creep in while the watchman looks away, then do as Gideon do
   await expect(page.locator('.arcade-over')).toContainText('Judges 7:21');
   expect(await page.evaluate(() => Storage.getHighScore('gideon'))).toBeGreaterThan(1000);
 });
+
+test('Connect the Dots: draw through the verse, miss on a later word, finish for the picture, next level opens', async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem('cb-versepath'));
+  await openGame(page, 'connectdots');
+  await expect(page.locator('.vp-panel')).toContainText('Psalm 23:1');
+  await page.locator('.vp-panel .primary-btn').click();
+  await expect(page.locator('.vp-lv').nth(1)).toBeDisabled();
+  const spot = await page.evaluate(() => {
+    const s = currentGame.instance._state(), svg = document.querySelector('.vp-svg');
+    svg.scrollIntoView({ block: 'center' });
+    const r = svg.getBoundingClientRect(), used = [];
+    return s.words.map(w => { const d = s.dots.find(x => x.word === w && !used.includes(x.id)); used.push(d.id); return { x: r.left + d.x / 340 * r.width, y: r.top + d.y / 440 * r.height }; });
+  });
+  // One drag through the first three words.
+  await page.mouse.move(spot[0].x, spot[0].y);
+  await page.mouse.down();
+  await page.mouse.move(spot[1].x, spot[1].y, { steps: 8 });
+  await page.mouse.move(spot[2].x, spot[2].y, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('.vp-stat')).toContainText('3/9 words');
+  // Choosing a word that comes later is a miss.
+  await page.mouse.click(spot[6].x, spot[6].y);
+  await expect(page.locator('.vp-stat')).toContainText('1 miss');
+  // Undo, then tap the rest in order.
+  await page.locator('.vp-undo').click();
+  await expect(page.locator('.vp-stat')).toContainText('2/9 words');
+  for (let i = 2; i < spot.length; i++) await page.mouse.click(spot[i].x, spot[i].y);
+  await expect(page.locator('.vp-board')).toHaveClass(/won/);
+  await expect(page.locator('.vp-panel')).toContainText('The LORD is my shepherd; I shall not want.');
+  await expect(page.locator('.vp-lv').nth(1)).toBeEnabled();
+  await page.locator('.vp-panel .primary-btn').click();
+  await expect(page.locator('.vp-panel')).toContainText('Genesis 1:1');
+});
+
+test('Connect the Dots: a timed level with decoys ends when the clock runs out', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('cb-versepath', JSON.stringify({ stars: [3, 3, 3, 0, 0, 0, 0, 0] })));
+  await openGame(page, 'connectdots');
+  await expect(page.locator('.vp-panel')).toContainText('Psalm 119:105');
+  await page.locator('.vp-panel .primary-btn').click();
+  await expect(page.locator('.vp-timebar')).toBeVisible();
+  const decoy = await page.evaluate(() => { const s = currentGame.instance._state(), d = s.dots.find(x => x.decoy); document.querySelector(`.vp-dot[data-id="${d.id}"]`).focus(); return d.word; });
+  await page.keyboard.press('Enter');
+  expect(await st(page, 'return [s.mistakes, s.timeLeft <= s.cfg.time - 5].join()')).toBe('1,true');
+  await st(page, 's.timeLeft = 0.2;');
+  await expect(page.locator('.vp-panel')).toContainText('Out of time');
+  expect(decoy.length).toBeGreaterThan(0);
+});
