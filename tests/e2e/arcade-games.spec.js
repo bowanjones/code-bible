@@ -492,37 +492,69 @@ test('The Ten Commandments: place them by tapping and dragging, then the quiz', 
   expect(await page.evaluate(() => Storage.getHighScore('commandments'))).toBeGreaterThan(800);
 });
 
-test("Noah's Ark: tap pairs into the ark, then fly the dove to the olive leaf and home", async ({ page }) => {
+test("Noah's Ark: build the ark, two by two, the flood, the raven and the dove, and the rainbow", async ({ page }) => {
   await openGame(page, 'noah');
+  await expect(page.locator('.noah-panel')).toContainText('Genesis 6:14-15');
+  await page.click('[data-go]');
+  // Chapter 1: stop each measuring line on the mark (Space works as well as a tap).
+  await expect(hud(page)).toContainText('length: 300 cubits');
+  for (let i = 0; i < 3; i++) {
+    await page.waitForFunction(() => { const s = currentGame.instance._state(), r = NoahLogic.CFG.rulers[s.ruler]; return Math.abs(NoahLogic.rulerValue(s) - r.target) / r.max < 0.02; });
+    if (i === 0) await page.keyboard.press(' ');
+    else { const b = await page.locator('.arcade-canvas').boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + 40); }
+    await page.waitForFunction(n => currentGame.instance._state().ruler > n || currentGame.instance._state().measureMisses > 0, i);
+    if (await st(page, 'return s.ruler') === i) i--;                       // missed by a frame: try that line again
+  }
+  await expect(hud(page)).toContainText('pitch');
+  // Pitch the hull by drawing across it.
   const box = await page.locator('.arcade-canvas').boundingBox();
-  const k = box.width / 360;
-  const tapAnimal = async id => {
-    const a = await st(page, 'const an = s.animals.find(x => x.id === ' + id + '); return { x: an.x, y: an.y };');
-    await page.mouse.click(box.x + a.x * k, box.y + a.y * k);
-  };
-  const groups = await st(page, 'const g = {}; s.animals.forEach(an => (g[an.k] = g[an.k] || []).push(an.id)); return Object.values(g);');
-  // A mismatch first, then the first pair by tapping.
-  await tapAnimal(groups[0][0]);
-  await tapAnimal(groups[1][0]);
-  expect(await st(page, 'return s.mistakes')).toBe(1);
-  await tapAnimal(groups[0][0]);
-  await tapAnimal(groups[0][1]);
-  await expect(page.locator('.arcade-banner')).toContainText('into the ark');
-  // The rest straight through the rules.
-  await page.evaluate(g => { const s = currentGame.instance._state(); g.slice(1).forEach(([a, b]) => { NoahLogic.pick(s, a); NoahLogic.pick(s, b); }); }, groups);
-  await page.waitForFunction(() => currentGame.instance._state().phase === 'dove', null, { timeout: 20_000 });
-  // Drag the dove to the tree once it is up, then home to the window.
-  await page.waitForFunction(() => NoahLogic.treeUp(currentGame.instance._state()) > 0.4, null, { timeout: 20_000 });
-  const C = await page.evaluate(() => NoahLogic.CFG);
-  await page.mouse.move(box.x + 100 * k, box.y + 200 * k); await page.mouse.down();
-  await page.mouse.move(box.x + C.tree.x * k, box.y + (C.tree.y - 12) * k, { steps: 5 });
-  await page.waitForFunction(() => currentGame.instance._state().leaf, null, { timeout: 10_000 });
-  await page.mouse.move(box.x + (C.ark2.x + 6) * k, box.y + (C.ark2.y - 44) * k, { steps: 5 });
-  await page.waitForFunction(() => currentGame.instance._state().over, null, { timeout: 10_000 });
-  await page.mouse.up();
-  await expect(page.locator('.arcade-over')).toContainText('olive leaf', { timeout: 10_000 });
-  await expect(page.locator('.arcade-over')).toContainText('Genesis 9:13');
-  expect(await page.evaluate(() => Storage.getHighScore('noah'))).toBeGreaterThan(800);
+  const k = box.width / 360, Hh = { x: 40, y: 250, w: 280, h: 110 };
+  for (let y = Hh.y + 8; y < Hh.y + Hh.h; y += 22) {
+    await page.mouse.move(box.x + (Hh.x - 10) * k, box.y + y * k); await page.mouse.down();
+    await page.mouse.move(box.x + (Hh.x + Hh.w + 10) * k, box.y + y * k, { steps: 12 }); await page.mouse.up();
+  }
+  await expect(page.locator('.noah-panel')).toContainText('Two by two', { timeout: 6_000 });
+  await expect(page.locator('.noah-panel')).toContainText('Thus did Noah');
+  await page.click('[data-go]');
+  // Chapter 2: a pair by tapping, then the rest hurry in with the rain.
+  const pt = await page.evaluate(() => {
+    const s = currentGame.instance._state(), seen = {};
+    s.animals.forEach(a => { (seen[a.k] = seen[a.k] || []).push(a); });
+    const [a, b] = Object.values(seen)[0];
+    s.animals.forEach(x => { x.vx = 0; x.vy = 0; x.turn = 99; });
+    const r = document.querySelector('.arcade-canvas').getBoundingClientRect(), f = r.width / 360;
+    return [{ x: r.left + a.x * f, y: r.top + a.y * f }, { x: r.left + b.x * f, y: r.top + b.y * f }];
+  });
+  await page.mouse.click(pt[0].x, pt[0].y);
+  await page.mouse.click(pt[1].x, pt[1].y);
+  await expect(page.locator('.arcade-banner', { hasText: 'into the ark' })).toBeVisible();
+  await st(page, 's.rain = s.cfg.rainTime - 0.1;');
+  await expect(page.locator('.noah-panel')).toContainText('The flood', { timeout: 15_000 });
+  await page.click('[data-go]');
+  // Chapter 3: the controls show; steering and leaning work; forty days pass.
+  await expect(page.locator('.noah-controls')).toBeVisible();
+  await page.keyboard.down('ArrowUp'); await page.waitForTimeout(300); await page.keyboard.up('ArrowUp');
+  expect(await st(page, 'return s.ark.y < 290')).toBe(true);
+  await page.locator('[data-ctl="leanR"]').dispatchEvent('pointerdown');
+  expect(await st(page, 'return s.lean')).toBe(1);
+  await page.locator('[data-ctl="leanR"]').dispatchEvent('pointerup');
+  await expect(hud(page)).toContainText('Day');
+  await st(page, 's.chT = s.cfg.floodTime - 0.1;');
+  await expect(page.locator('.noah-panel')).toContainText('The raven and the dove', { timeout: 6_000 });
+  await page.click('[data-go]');
+  await expect(page.locator('.noah-controls')).toBeHidden();
+  // Chapter 4: the raven, then the dove twice; the second time she brings the olive leaf.
+  await page.keyboard.press(' ');
+  await expect(page.locator('.arcade-banner', { hasText: 'to and fro' })).toBeVisible();
+  await page.waitForFunction(() => currentGame.instance._state().phase === 'dove1', null, { timeout: 6_000 });
+  await st(page, 's.doveT = s.cfg.firstFlight;');
+  await page.waitForFunction(() => currentGame.instance._state().phase === 'dove2', null, { timeout: 6_000 });
+  await st(page, 's.doveT = 13; s.dove.x = s.cfg.tree.x; s.dove.y = s.cfg.tree.y - 12;');
+  await page.waitForFunction(() => currentGame.instance._state().leaf);
+  await st(page, 'const w = NoahLogic.windowPos(); s.dove.x = w.x; s.dove.y = w.y;');
+  // Chapter 5: the rainbow, then the result.
+  await expect(page.locator('.arcade-over')).toContainText('Genesis 9:13', { timeout: 15_000 });
+  expect(await page.evaluate(() => Storage.getHighScore('noah'))).toBeGreaterThan(0);
 });
 
 test('Jonah: throw the wares overboard, ride the great fish, and tell Nineveh', async ({ page }) => {

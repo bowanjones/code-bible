@@ -1341,3 +1341,9 @@ body.focus-read .listen-bar .la-human, body.focus-read .listen-bar .la-voice-btn
 .sc-quote{font-family:'Source Serif 4',serif; font-style:italic; font-size:14px;}
 .sc-stars{font-size:26px; color:#e5b53a; letter-spacing:3px;} .sc-stars span{color:var(--line-strong);}
 .sc-dpad{margin-top:8px;}
+/* Noah's Ark */
+.noah-panel .jm-card{text-align:left;}
+.noah-panel .jm-card h3,.noah-panel .jm-kicker{text-align:center;}
+.noah-quote{font-family:'Source Serif 4',serif; font-style:italic; font-size:14px;}
+.noah-done{background:var(--good-tint); color:var(--ink); border-radius:8px; padding:6px 8px; font-size:13px !important; font-family:'Source Serif 4',serif;}
+.noah-controls{margin-top:8px;}
