@@ -533,11 +533,13 @@ test("Noah's Ark: build the ark, two by two, the flood, the raven and the dove, 
   await page.click('[data-go]');
   // Chapter 3: the controls show; steering and leaning work; forty days pass.
   await expect(page.locator('.noah-controls')).toBeVisible();
-  await page.keyboard.down('ArrowUp'); await page.waitForTimeout(300); await page.keyboard.up('ArrowUp');
-  expect(await st(page, 'return s.ark.y < 290')).toBe(true);
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(() => currentGame.instance._state().ark.y < 280);
+  await page.keyboard.up('ArrowUp');
   await page.locator('[data-ctl="leanR"]').dispatchEvent('pointerdown');
-  expect(await st(page, 'return s.lean')).toBe(1);
+  await page.waitForFunction(() => currentGame.instance._state().lean === 1);       // the lean is read each frame
   await page.locator('[data-ctl="leanR"]').dispatchEvent('pointerup');
+  await page.waitForFunction(() => currentGame.instance._state().lean === 0);
   await expect(hud(page)).toContainText('Day');
   await st(page, 's.chT = s.cfg.floodTime - 0.1;');
   await expect(page.locator('.noah-panel')).toContainText('The raven and the dove', { timeout: 6_000 });
