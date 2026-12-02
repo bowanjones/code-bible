@@ -619,3 +619,51 @@ test('Connect the Dots: a timed level with decoys ends when the clock runs out',
   await expect(page.locator('.vp-panel')).toContainText('Out of time');
   expect(decoy.length).toBeGreaterThan(0);
 });
+
+test("Saul's Camp: creep through the cave and cut Saul's robe, get caught in the camp, and call from the hill", async ({ page }) => {
+  await openGame(page, 'saulscamp');
+  await expect(page.locator('.sc-panel')).toContainText('1 Samuel 24:3');
+  await page.click('[data-go]');
+  // The arrow keys take one step at a time.
+  await page.keyboard.press('ArrowLeft');
+  expect(await st(page, 'return [s.x, s.y].join()')).toBe('3,10');
+  // The on-screen pad works too.
+  await page.locator('.sc-dpad .dpad-btn').filter({ hasText: '↑' }).click();
+  expect(await st(page, 'return [s.x, s.y].join()')).toBe('3,9');
+  // Tapping beside David steps toward the tap.
+  const box = await page.locator('.arcade-canvas').boundingBox();
+  const k = box.width / 360;
+  await page.mouse.click(box.x + (3 * 40 + 20) * k, box.y + (8 * 40 + 20) * k);
+  expect(await st(page, 'return [s.x, s.y].join()')).toBe('3,8');
+  // Beside Saul, moving into him cuts off the skirt of his robe; then back to the mouth of the cave.
+  await st(page, 'const z = s.sleepers.find(q => q.kind === "saul"); s.x = z.x; s.y = z.y + 1; s.sinceMove = 9;');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('.arcade-banner')).toContainText('skirt of Saul');
+  expect(await st(page, 'return s.got.join()')).toBe('robe');
+  await st(page, 's.x = s.start.x; s.y = s.start.y - 1; s.sinceMove = 9; s.sleepers.forEach(z => { z.meter = 0; });');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('[data-next]')).toBeVisible();
+  await expect(page.locator('.sc-panel')).toContainText('cut off the skirt of Saul’s robe privily');
+  // The camp: rushing wakes somebody, and the level starts again.
+  await page.click('[data-next]');
+  await expect(page.locator('.sc-panel')).toContainText('1 Samuel 26:7');
+  await page.click('[data-go]');
+  await st(page, 's.sleepers.forEach(z => { z.meter = 0.98; });');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('[data-retry]')).toBeVisible();
+  await expect(page.locator('.sc-panel')).toContainText('woke');
+  await page.click('[data-retry]');
+  await page.click('[data-go]');
+  expect(await st(page, 'return [s.level, s.over, s.got.length].join()')).toBe('1,false,0');
+  // The hill: reach the top, then call to Abner and hear Saul's answer.
+  await page.evaluate(() => currentGame.instance._level(2));
+  await page.click('[data-go]');
+  await st(page, 's.x = s.top.x; s.y = s.top.y + 1; s.sinceMove = 9;');
+  await page.keyboard.press('ArrowUp');
+  for (const line of ['Answerest thou not, Abner?', 'Who art thou that criest to the king?', 'see where the king’s spear is', 'Blessed be thou, my son David']) {
+    await expect(page.locator('.sc-panel')).toContainText(line);
+    await page.click('[data-go]');
+  }
+  await expect(page.locator('.arcade-over')).toContainText('spared the LORD’s anointed');
+  expect(await page.evaluate(() => Storage.getHighScore('saulscamp'))).toBeGreaterThan(0);
+});

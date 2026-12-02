@@ -1335,3 +1335,9 @@ body.focus-read .listen-bar .la-human, body.focus-read .listen-bar .la-voice-btn
 .ds-foe-n{flex:0 0 22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:var(--brass-tint); color:var(--brass-deep); font-weight:700; font-size:13px;}
 .ds-quote{font-family:'Source Serif 4',serif; font-style:italic; font-size:14px;}
 .ds-panel .secondary-btn{margin-top:8px;}
+/* Saul's Camp */
+.sc-panel .jm-card{text-align:left;}
+.sc-panel .jm-card h3,.sc-panel .jm-kicker,.sc-stars{text-align:center;}
+.sc-quote{font-family:'Source Serif 4',serif; font-style:italic; font-size:14px;}
+.sc-stars{font-size:26px; color:#e5b53a; letter-spacing:3px;} .sc-stars span{color:var(--line-strong);}
+.sc-dpad{margin-top:8px;}
