@@ -468,3 +468,33 @@ test("Noah's Ark: tap pairs into the ark, then fly the dove to the olive leaf an
   await expect(page.locator('.arcade-over')).toContainText('Genesis 9:13');
   expect(await page.evaluate(() => Storage.getHighScore('noah'))).toBeGreaterThan(800);
 });
+
+test('Jonah: throw the wares overboard, ride the great fish, and tell Nineveh', async ({ page }) => {
+  await openGame(page, 'jonah');
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('The storm');
+  const box = await page.locator('.arcade-canvas').boundingBox();
+  const k = box.width / 360;
+  await page.mouse.click(box.x + 180 * k, box.y + 200 * k);              // tap to begin
+  await page.waitForFunction(() => currentGame.instance._state().crates.some(c => !c.gone));
+  // Tap a crate where it is drawn on the tilting deck.
+  const pt = await st(page, 'const c = s.crates.find(x => !x.gone), dx = c.x - 180; return { x: 180 + dx * Math.cos(s.tilt), y: 302 + dx * Math.sin(s.tilt) - 11 };');
+  await page.mouse.click(box.x + pt.x * k, box.y + pt.y * k);
+  expect(await st(page, 'return s.thrown')).toBe(1);
+  // The rest of the crates, then on to the fish.
+  await page.evaluate(() => new Promise(done => { const s = currentGame.instance._state(); const t = setInterval(() => { s.crates.forEach(c => { if (!c.gone) JonahLogic.tapCrate(s, c.x, c.y - 8); }); if (s.act !== 'storm') { clearInterval(t); done(); } }, 100); }));
+  await page.waitForFunction(() => currentGame.instance._state().act === 'fish', null, { timeout: 10_000 });
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('great fish');
+  // Steer with the keyboard.
+  const y0 = await st(page, 'return s.fish.y');
+  await page.keyboard.down('ArrowUp'); await page.waitForTimeout(400); await page.keyboard.up('ArrowUp');
+  expect(await st(page, 'return s.fish.y')).toBeLessThan(y0);
+  await st(page, 's.actT = s.cfg.fishTime - 0.2;');
+  await page.waitForFunction(() => currentGame.instance._state().act === 'nineveh', null, { timeout: 10_000 });
+  // Tap the king.
+  await page.mouse.click(box.x + 180 * k, box.y + 80 * k);
+  expect(await st(page, 'return s.kingTold')).toBe(true);
+  await st(page, 's.people.forEach(p => { if (!p.told) JonahLogic.tapPerson(s, p.x, p.y); });');
+  await expect(page.locator('.arcade-over')).toContainText('All of Nineveh heard', { timeout: 10_000 });
+  await expect(page.locator('.arcade-over')).toContainText('Jonah 3:10');
+  expect(await page.evaluate(() => Storage.getHighScore('jonah'))).toBeGreaterThan(500);
+});
