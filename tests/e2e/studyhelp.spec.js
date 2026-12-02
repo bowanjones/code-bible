@@ -69,8 +69,8 @@ test.describe('look it up', () => {
     await expect(page.locator('#studyRef')).toHaveText('Genesis 1:3-4');
     await expect(page.locator('.study-quote')).toContainText('And God said, Let there be light');
     await expect(page.locator('.study-quote')).toContainText('And God saw the light');
-    await expect(page.locator('[data-link="biblehub"]')).toHaveAttribute('href', 'https://biblehub.com/genesis/1-3.htm');
-    await expect(page.locator('[data-link="blueletter"]')).toHaveAttribute('href', /Criteria=Genesis%201%3A3-4&t=KJV$/);
+    await expect(page.locator('[data-link="biblehub"]')).toHaveAttribute('href', 'https://biblehub.com/kjv/genesis/1.htm');
+    await expect(page.locator('[data-link="blueletter"]')).toHaveAttribute('href', 'https://www.blueletterbible.org/kjv/gen/1/3/');
     await expect(page.locator('[data-link="biblegateway"]')).toHaveAttribute('href', /search=Genesis%201%3A3-4&version=KJV$/);
     await page.click('#studyClose');
     await page.evaluate(() => { Storage.state.bibleVersion = 'ESV'; });              // the translation actually shown is used

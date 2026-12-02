@@ -20,7 +20,7 @@ test('Bible Hub addresses cover every book, including numbered ones and the Song
   assert.equal(S.slug('Genesis'), 'genesis');
   assert.equal(S.slug('1 Samuel'), '1_samuel');
   assert.equal(S.slug('2 Corinthians'), '2_corinthians');
-  assert.equal(S.slug('Song of Solomon'), 'song_of_solomon');
+  assert.equal(S.slug('Song of Solomon'), 'songs', 'Bible Hub calls it "songs"');
   for (const [book] of BOOKS) {
     assert.match(S.slug(book), /^[a-z0-9_]+$/, `${book} gives a clean address piece`);
     assert.match(S.links({ book, chapter: 1, verses: [] }).find(l => l.id === 'biblehub').url, /^https:\/\/biblehub\.com\/[a-z0-9_]+\/1\.htm$/, book);
@@ -30,7 +30,7 @@ test('Bible Hub addresses cover every book, including numbered ones and the Song
 test('links point at the right passage', () => {
   const one = Object.fromEntries(S.links({ book: 'Genesis', chapter: 1, verses: [3], version: 'ESV' }).map(l => [l.id, l.url]));
   assert.equal(one.biblehub, 'https://biblehub.com/genesis/1-3.htm');
-  assert.equal(one.blueletter, 'https://www.blueletterbible.org/search/search.cfm?Criteria=Genesis%201%3A3&t=ESV');
+  assert.equal(one.blueletter, 'https://www.blueletterbible.org/esv/gen/1/3/');
   assert.equal(one.biblegateway, 'https://www.biblegateway.com/passage/?search=Genesis%201%3A3&version=ESV');
   assert.equal(one.google, 'https://www.google.com/search?q=Genesis%201%3A3%20meaning%20and%20context');
   assert.equal(one.wikipedia, 'https://en.wikipedia.org/w/index.php?search=Genesis%20Bible');
@@ -41,7 +41,12 @@ test('links point at the right passage', () => {
   assert.match(chapter.biblegateway, /version=KJV$/, 'the version defaults to KJV');
 
   const range = S.links({ book: '1 Samuel', chapter: 17, verses: [47, 45, 46] }).find(l => l.id === 'biblehub').url;
-  assert.equal(range, 'https://biblehub.com/1_samuel/17-45.htm', 'opens at the first selected verse');
+  assert.equal(range, 'https://biblehub.com/kjv/1_samuel/17.htm', 'several verses: the whole chapter, so every one is there');
+  const many = S.links({ book: 'Genesis', chapter: 1, verses: [3, 4, 7], version: 'KJV' });
+  assert.equal(many.find(l => l.id === 'blueletter').url, 'https://www.blueletterbible.org/kjv/gen/1/3/', 'Blue Letter Bible: the chapter, at the first verse');
+  assert.equal(many.find(l => l.id === 'biblegateway').url, 'https://www.biblegateway.com/passage/?search=Genesis%201%3A3-4%2C%207&version=KJV', 'Bible Gateway shows exactly those verses');
+  assert.equal(S.links({ book: 'Song of Solomon', chapter: 2, verses: [1] }).find(l => l.id === 'blueletter').url, 'https://www.blueletterbible.org/kjv/sng/2/1/');
+  assert.equal(S.links({ book: 'Jude', chapter: 1, verses: [] }).find(l => l.id === 'blueletter').url, 'https://www.blueletterbible.org/kjv/jde/1/1/');
 });
 
 test('every link is a plain https address that cannot smuggle anything in', () => {

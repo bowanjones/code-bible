@@ -54,6 +54,7 @@ const CACHE_URLS = [
   'js/friends.js',
   'js/shares.js',
   'js/notes.js',
+  'js/audio.js',
   'js/story-data.js',
   'js/story-catalog.js',
   'js/story.js',

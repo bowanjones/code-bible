@@ -191,11 +191,29 @@ function printNotes(title, text) {
   window.print();
 }
 
+// The verse bar, the note box and the Story's Next bar float over the bottom of the page. Give the
+// page enough room underneath them, so the last verses can always be scrolled into view above them.
+function reserveBottomSpace() {
+  const app = document.querySelector('.app');
+  if (!app) return;
+  const H = window.innerHeight;
+  let top = H;
+  document.querySelectorAll('#noteFabBar, #noteComposer, #storyReadNextBar').forEach(el => {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.position !== 'fixed') return;     // hidden, or sitting in the page (side by side)
+    const r = el.getBoundingClientRect();
+    if (r.height > 0 && r.top < top) top = r.top;
+  });
+  app.style.paddingBottom = top < H ? `${Math.ceil(H - top + 20)}px` : '';
+}
+if (typeof window !== 'undefined') window.addEventListener('resize', () => reserveBottomSpace());
+
 // ---------- view / tab switching ----------
 
 function showView(id) {
-  // Leaving the arcade view always tears down the running game.
+  // Leaving the arcade view always tears down the running game, and leaving a page stops read-aloud.
   if (id !== 'view-arcade') unmountCurrentGame();
+  if (typeof ReadAloud !== 'undefined' && ReadAloud.playing) ReadAloud.stop();
   if (typeof VerseNotes !== 'undefined') VerseNotes.closeNotePopover();
 
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
@@ -205,6 +223,7 @@ function showView(id) {
   if (goalCelebrationPending && id !== 'view-arcade') setTimeout(maybeShowGoalCelebration, 400);
   if (id === 'view-story' || id === 'view-storybook' || id === 'view-arc') lastStoryListView = id;
   updateSplitUi();
+  reserveBottomSpace();
   window.scrollTo(0, 0);
 }
 
@@ -577,19 +596,66 @@ function renderLibrary(filter) {
     readByBook[book] = (readByBook[book] || 0) + 1;
   });
 
+  // Old Testament / New Testament / both, and sections that fold away (remembered). A search
+  // always looks through every book, whatever is chosen or folded.
+  const testament = ['ot', 'nt'].includes(Storage.state.bibleTestament) ? Storage.state.bibleTestament : 'all';
+  const folded = new Set(Array.isArray(Storage.state.foldedSections) ? Storage.state.foldedSections : []);
+  if (!q) {
+    const bar = document.createElement('div');
+    bar.className = 'testament-bar';
+    bar.innerHTML = `<div class="segmented testament-seg" role="group" aria-label="Which testament">
+        ${[['ot', 'Old Testament'], ['nt', 'New Testament'], ['all', 'Both']].map(([id, label]) =>
+          `<button type="button" class="seg-btn${testament === id ? ' active' : ''}" data-testament="${id}" aria-pressed="${testament === id}">${label}</button>`).join('')}
+      </div>
+      <button type="button" class="link-btn fold-all" data-fold="${folded.size ? 'open' : 'close'}">${folded.size ? 'Open all sections' : 'Fold all sections'}</button>`;
+    bar.querySelectorAll('[data-testament]').forEach(b => {
+      b.onclick = () => { Storage.state.bibleTestament = b.dataset.testament; Storage.save(); renderLibrary(''); };
+    });
+    bar.querySelector('.fold-all').onclick = e => {
+      Storage.state.foldedSections = e.currentTarget.dataset.fold === 'close' ? BOOK_SECTIONS.map(s => s.id) : [];
+      Storage.save();
+      renderLibrary('');
+    };
+    list.appendChild(bar);
+  }
+  const OT_COUNT = 39;
+  const inTestament = book => {
+    if (q || testament === 'all') return true;
+    const i = BOOKS.findIndex(b => b[0] === book);
+    return testament === 'ot' ? i < OT_COUNT : i >= OT_COUNT;
+  };
+
   // Books under their section headings (The Law, History, ...). The search matches a book's
   // name or its section, so "gospels" or "minor prophets" lists that whole group.
+  // Tap a heading to fold that section away; it shows how much of it you've read.
   let shown = 0, lastSection = null;
   BOOKS.forEach(([book, count]) => {
     const sec = typeof bookSection === 'function' ? bookSection(book) : null;
     if (q && !book.toLowerCase().includes(q) && !(sec && sec.name.toLowerCase().replace('’', "'").includes(q.replace('’', "'")))) return;
+    if (!inTestament(book)) return;
     if (sec && sec !== lastSection) {
+      const isFolded = !q && folded.has(sec.id);
+      const total = sec.books.reduce((n, b) => n + chapterCount(b), 0);
+      const read = sec.books.reduce((n, b) => n + (readByBook[b] || 0), 0);
       const h = document.createElement('p');
       h.className = 'book-group-heading';
-      h.textContent = sec.name;
+      if (q) h.textContent = sec.name;
+      else {
+        h.innerHTML = `<button type="button" class="section-fold${isFolded ? ' folded' : ''}" data-section="${sec.id}" aria-expanded="${!isFolded}">
+            <span class="fold-chev" aria-hidden="true">&#9662;</span><span class="fold-name">${escapeText(sec.name)}</span>
+            <span class="fold-meta">${sec.books.length} book${sec.books.length === 1 ? '' : 's'} &middot; ${read}/${total}</span></button>`;
+        h.querySelector('button').onclick = () => {
+          const now = new Set(Array.isArray(Storage.state.foldedSections) ? Storage.state.foldedSections : []);
+          if (now.has(sec.id)) now.delete(sec.id); else now.add(sec.id);
+          Storage.state.foldedSections = [...now];
+          Storage.save();
+          renderLibrary('');
+        };
+      }
       list.appendChild(h);
     }
     lastSection = sec;
+    if (!q && sec && folded.has(sec.id)) return;
     shown++;
     const read = readByBook[book] || 0;
     const row = document.createElement('div');

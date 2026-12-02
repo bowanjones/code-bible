@@ -50,6 +50,7 @@ const VerseNotes = {
           return `<span class="verse${noted}" data-verse="${v.verse}">${icon}<span class="verse-number">${v.verse}</span>${safe} </span>`;
         }).join('');
         container.innerHTML = `
+          <div class="listen-bar"></div>
           <div class="bible-text" id="bibleTextVerses">${versesHtml}</div>
           <p class="hint" id="bibleSourceHint">Source: ${data.copyright}. Tap a verse to select it, tap more to extend the selection, then tap + to attach a note to it, or &ldquo;Add to notes&rdquo; to quote it in your chapter notes. <button type="button" class="link-btn" id="studyHelpOpen">Study help &rsaquo;</button></p>
           <div class="note-fab-bar" id="noteFabBar" style="display:none;">
@@ -70,6 +71,7 @@ const VerseNotes = {
             </div>
           </div>`;
         this.bindVerses(container);
+        if (typeof ReadAloud !== 'undefined') ReadAloud.mount(container, book);
         const focus = typeof takeVerseFocus === 'function' ? takeVerseFocus(book, chapter) : null;
         const target = focus && container.querySelector(`.verse[data-verse="${focus}"]`);
         if (target) {
@@ -179,10 +181,11 @@ const VerseNotes = {
     const label = container.querySelector('#noteFabLabel');
     if (!bar) return;
     const n = this.selection.size;
-    if (n === 0) { bar.style.display = 'none'; this.closeComposer(container); return; }
+    if (n === 0) { bar.style.display = 'none'; this.closeComposer(container); reserveBottomSpace(); return; }
     bar.style.display = 'flex';
     const list = Array.from(this.selection).sort((a, b) => a - b);
     label.textContent = n === 1 ? `Verse ${list[0]} selected` : `Verses ${list.join(', ')} selected`;
+    reserveBottomSpace();
   },
 
   openComposer(container) {
@@ -193,11 +196,13 @@ const VerseNotes = {
     const ta = container.querySelector('#noteComposerText');
     ta.value = '';
     ta.focus();
+    reserveBottomSpace();
   },
 
   closeComposer(container) {
     const composer = container.querySelector('#noteComposer');
     if (composer) composer.style.display = 'none';
+    reserveBottomSpace();
   },
 
   saveComposer(container) {
