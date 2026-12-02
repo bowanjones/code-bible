@@ -589,8 +589,26 @@ test('Jonah: throw the wares overboard, ride the great fish, and tell Nineveh', 
   expect(await page.evaluate(() => Storage.getHighScore('jonah'))).toBeGreaterThan(500);
 });
 
-test("Gideon's 300: creep in while the watchman looks away, then do as Gideon does", async ({ page }) => {
+test("Gideon's 300: choose the men who lap, creep in while the watchman looks away, then do as Gideon does", async ({ page }) => {
   await openGame(page, 'gideon');
+  // The water: tap a man who laps with his hand to his mouth (Judges 7:5-6).
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('hand to the mouth');
+  await page.waitForFunction(() => GideonLogic.drinking(currentGame.instance._state()).some(m => m.lapper));
+  const man = await page.evaluate(() => {
+    const s = currentGame.instance._state(), m = GideonLogic.drinking(s).find(x => x.lapper);
+    m.drink = 99;                                                          // hold still while we tap him
+    const r = document.querySelector('.arcade-canvas').getBoundingClientRect(), f = r.width / 360;
+    return { x: r.left + m.x * f, y: r.top + m.y * f };
+  });
+  await page.mouse.click(man.x, man.y);
+  await expect(hud(page)).toContainText('Chosen: 10 of 300');
+  // A kneeler chosen by the keyboard is a mistake.
+  await page.waitForFunction(() => GideonLogic.drinking(currentGame.instance._state()).some(m => !m.lapper));
+  await st(page, 'GideonLogic.drinking(s).forEach(m => { m.drink = 99; }); s.men = s.men.filter(m => m.state !== "drink" || !m.lapper);');
+  await page.keyboard.press(' ');
+  expect(await st(page, 'return s.wrongTaps')).toBe(1);
+  // Three hundred: on to the camp.
+  await st(page, 's.kept = s.cfg.keep - 1; const m = s.men.find(x => x.state === "walk") || s.men[0]; m.state = "drink"; m.lapper = true; m.drink = 99; GideonLogic.chooseMan(s, m.id);');
   await expect(page.locator('#arcadeMount .hint').first()).toContainText('Take your places');
   // Move a company while he looks away (the button), and get spotted while he looks.
   await st(page, 's.guard = "away"; s.guardT = 30;');
@@ -599,7 +617,7 @@ test("Gideon's 300: creep in while the watchman looks away, then do as Gideon do
   await st(page, 's.guard = "looking"; s.guardT = 30;');
   await page.keyboard.press('1');
   expect(await st(page, 'return [s.pos[0], s.spotted].join()')).toBe('0,1');
-  await expect(page.locator('.arcade-banner')).toContainText('Spotted');
+  await expect(page.locator('.arcade-banner', { hasText: 'Spotted' })).toBeVisible();
   // Everyone else into place (key presses while he looks away).
   await st(page, 's.guard = "away"; s.guardT = 30;');
   for (const k of ['1', '1', '1', '2', '2', '2', '3', '3', '3']) await page.keyboard.press(k);

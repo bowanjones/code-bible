@@ -4,6 +4,10 @@
 // hand, with empty pitchers, and lamps within the pitchers.” (Judges 7:16)
 // “Look on me, and do likewise ... as I do, so shall ye do.” (Judges 7:17)
 //
+// Part 0, the water (7:4-7): “Every one that lappeth of the water with his tongue, as a dog lappeth,
+// him shalt thou set by himself.” Men come down to the water and drink. Tap the ones who lap,
+// “putting their hand to their mouth” (7:6), and let the ones who bow down on their knees go home.
+// Each one you choose stands for ten men: choose thirty to make the three hundred.
 // Part 1, take your places: creep each company closer to the camp, one ridge at a time, but only
 // while the Midianite watchman looks away (his lantern turns green). Move while he's looking
 // (red) and he spots you: that company slips back a ridge.
@@ -16,7 +20,8 @@
 // GideonLogic (no DOM) is tested in Node (tests/unit/gideon.test.js).
 
 const GideonLogic = (() => {
-  const CFG = Object.freeze({ W: 360, H: 480, steps: 3, companies: 3, showGap: 0.75 });
+  const CFG = Object.freeze({ W: 360, H: 480, steps: 3, companies: 3, showGap: 0.75,
+    keep: 30, slots: [36, 84, 132, 180, 228, 276, 324], bankY: 268, startY: 128, tapR: 30, lapShare: 0.36 });
   const ACTIONS = ['horn', 'jar', 'lamp', 'shout'];
   const LABELS = { horn: 'Blow the trumpets', jar: 'Break the pitchers', lamp: 'Hold up the lamps', shout: 'Shout!' };
   // Signal rounds: random ones that grow, then the real order of Judges 7:20.
@@ -24,11 +29,43 @@ const GideonLogic = (() => {
 
   function newState(rng) {
     return {
-      cfg: CFG, rng: rng || Math.random, phase: 'sneak', t: 0, score: 0, over: false,
+      cfg: CFG, rng: rng || Math.random, phase: 'water', t: 0, score: 0, over: false,
+      men: [], kept: 0, wrongTaps: 0, missedLappers: 0, nextMan: 0.3, manId: 1, waterT: 0,
       pos: [0, 0, 0], spotted: 0, guard: 'away', guardT: 2.2, guardAngle: 0, lastMove: null,
       round: 0, seq: [], shown: 0, showT: 0, input: [], slips: 0, finaleT: 0, flash: null
     };
   }
+
+  // ---- part 0: the water ----
+  function spawnMan(s) {
+    const free = CFG.slots.filter(x => !s.men.some(m => m.slot === x && m.state !== 'gone' && m.state !== 'kept'));
+    if (!free.length) return;
+    const slot = free[Math.floor(s.rng() * free.length)];
+    const lapper = s.rng() < CFG.lapShare;
+    const pace = Math.min(1, s.kept / CFG.keep);
+    s.men.push({ id: s.manId++, slot, x: slot, y: CFG.startY, lapper, state: 'walk', t: 0, drink: 2.1 - pace * 0.9, look: Math.floor(s.rng() * 5) });
+  }
+  // Tap a man at (x, y). Returns 'kept', 'wrong', 'early' (not drinking yet) or null.
+  function tapMan(s, x, y) {
+    if (s.phase !== 'water') return null;
+    let best = null, bd = CFG.tapR;
+    s.men.forEach(m => { if (m.state !== 'drink' && m.state !== 'walk') return; const d = Math.hypot(m.x - x, m.y - y); if (d < bd) { bd = d; best = m; } });
+    if (!best) return null;
+    return chooseMan(s, best.id);
+  }
+  function chooseMan(s, id) {
+    const m = s.men.find(q => q.id === id);
+    if (!m || s.phase !== 'water') return null;
+    if (m.state === 'walk') return 'early';
+    if (m.state !== 'drink') return null;
+    if (!m.lapper) { s.wrongTaps++; s.score = Math.max(0, s.score - 15); m.state = 'home'; m.t = 0; return 'wrong'; }
+    m.state = 'kept'; m.t = 0; s.kept++; s.score += 20;
+    if (s.kept >= CFG.keep) { s.phase = 'sneak'; s.score += Math.max(0, 300 - s.wrongTaps * 30 - s.missedLappers * 10); s.men.forEach(q => { if (q.state !== 'kept') q.state = 'gone'; }); }
+    return 'kept';
+  }
+  const drinking = s => s.men.filter(m => m.state === 'drink').sort((a, b) => a.x - b.x);
+  // For the tests: skip the water and start at the camp.
+  function startSneak(s) { s.phase = 'sneak'; s.kept = CFG.keep; s.men = []; }
 
   // ---- part 1 ----
   // Move company i one ridge closer. Returns 'moved', 'placed', 'spotted' or null.
@@ -95,7 +132,20 @@ const GideonLogic = (() => {
     const ev = [];
     if (s.over) return ev;
     s.t += dt;
-    if (s.phase === 'sneak') {
+    if (s.phase === 'water') {
+      s.waterT += dt;
+      s.nextMan -= dt;
+      if (s.nextMan <= 0) { spawnMan(s); s.nextMan = Math.max(0.4, 0.8 - s.kept / CFG.keep * 0.4) * (0.7 + s.rng() * 0.6); }
+      s.men.forEach(m => {
+        m.t += dt;
+        if (m.state === 'walk') { m.y += 90 * dt; if (m.y >= CFG.bankY) { m.y = CFG.bankY; m.state = 'drink'; m.t = 0; } }
+        else if (m.state === 'drink' && m.t >= m.drink) {
+          if (m.lapper) { s.missedLappers++; ev.push('missed'); }
+          m.state = 'home'; m.t = 0;                                  // “let all the other people go every man unto his place” (7:7)
+        } else if (m.state === 'home') { m.y -= 80 * dt; if (m.y < CFG.startY - 20) m.state = 'gone'; }
+      });
+      s.men = s.men.filter(m => m.state !== 'gone');
+    } else if (s.phase === 'sneak') {
       s.guardT -= dt;
       if (s.guard === 'looking') s.guardAngle += dt * 1.5;
       if (s.guardT <= 0) {
@@ -115,13 +165,13 @@ const GideonLogic = (() => {
     return ev;
   }
 
-  return { CFG, ACTIONS, LABELS, ROUND_LENGTHS, newState, advance, press, step, startSignals };
+  return { CFG, ACTIONS, LABELS, ROUND_LENGTHS, newState, advance, press, step, startSignals, tapMan, chooseMan, drinking, startSneak };
 })();
 
 GameRegistry.register({
   id: 'gideon',
   title: "Gideon's 300",
-  sub: 'Trumpets, pitchers and lamps',
+  sub: 'Choose the 300, then trumpets, pitchers and lamps',
   mount(container) {
     const L = GideonLogic, C = L.CFG, W = C.W, H = C.H;
     const CENTER = { x: 180, y: 250 };
@@ -147,7 +197,7 @@ GameRegistry.register({
     container.appendChild(stage);
     container.appendChild(pad);
 
-    let state, overlay, overShown, shown = '', bits = [], demo = null, shards = [], fleeing = [];
+    let state, overlay, overShown, shown = '', bits = [], demo = null, shards = [], fleeing = [], cursor = 0, lastPhase = null;
     let best = ArcadeUtil.bestScore('gideon');
 
     function reset() {
@@ -160,6 +210,13 @@ GameRegistry.register({
 
     function buildPad() {
       const s = state;
+      lastPhase = s.phase;
+      if (s.phase === 'water') {
+        hint.innerHTML = '<strong>The water (Judges 7:5-6):</strong> tap the men who lap with a <strong>hand to the mouth</strong>. Let the ones who kneel down to drink go home. (Keys: ← → to pick a man, Space to choose him.)';
+        pad.className = 'gd-pad';
+        pad.innerHTML = '';
+        return;
+      }
       if (s.phase === 'sneak') {
         hint.innerHTML = '<strong>Take your places:</strong> tap a company to creep it closer, but only while the watchman’s lantern is <strong style="color:#4c7a4c">green</strong>. Red means he’s looking!';
         pad.className = 'gd-pad gd-move';
@@ -180,11 +237,11 @@ GameRegistry.register({
 
     function updateHud() {
       const s = state;
-      const key = [s.score, s.phase, s.pos.join(), s.round, s.input.length, s.spotted].join('|');
+      const key = [s.score, s.phase, s.pos.join(), s.round, s.input.length, s.spotted, s.kept, s.wrongTaps].join('|');
       if (key === shown) return;
       shown = key;
       hud.setScore('Score: ' + s.score + '   ⭐ Best: ' + Math.max(best, s.score));
-      hud.setStatus(s.phase === 'sneak' ? `In place: ${s.pos.filter(p => p >= C.steps).length}/3` + (s.spotted ? `   \u{1F441}️ ${s.spotted}` : '') :
+      hud.setStatus(s.phase === 'water' ? `Chosen: ${s.kept * 10} of 300` + (s.wrongTaps ? `   ✗ ${s.wrongTaps}` : '') : s.phase === 'sneak' ? `In place: ${s.pos.filter(p => p >= C.steps).length}/3` + (s.spotted ? `   \u{1F441}️ ${s.spotted}` : '') :
         s.phase === 'watch' ? 'Watch Gideon…' : s.phase === 'repeat' ? `Your turn: ${s.input.length}/${s.seq.length}` : 'The host fled!');
       pad.querySelectorAll('[data-co]').forEach((b, i) => { b.querySelector('small').textContent = `${s.pos[i]}/${C.steps}`; b.disabled = s.pos[i] >= C.steps; });
       pad.classList.toggle('waiting', s.phase === 'watch');
@@ -193,7 +250,7 @@ GameRegistry.register({
     function move(i) {
       const res = L.advance(state, i);
       if (res === 'spotted') { ArcadeUtil.toast(stage, 'Spotted! That company slips back. Wait for green.', 1300); if (navigator.vibrate) { try { navigator.vibrate(80); } catch (e) { /* not supported */ } } }
-      if (res === 'placed') { ArcadeUtil.toast(stage, 'All three companies are round the camp. The middle watch…', 1800); buildPad(); }
+      if (res === 'placed') { ArcadeUtil.toast(stage, 'A man in the camp told his dream: “a cake of barley bread tumbled into the host of Midian” (7:13). “This is nothing else save the sword of Gideon” (7:14)', 3200); buildPad(); }
       updateHud();
     }
 
@@ -226,7 +283,7 @@ GameRegistry.register({
       overlay = ArcadeUtil.showResult(stage, {
         game: "Gideon's 300", score: state.score, isNewBest, best,
         title: 'All the host ran, and cried, and fled!',
-        text: (state.spotted ? `Spotted ${state.spotted} time${state.spotted === 1 ? '' : 's'}` : 'Never spotted') + (state.slips ? ` • ${state.slips} slip${state.slips === 1 ? '' : 's'} in the signals.` : ' • every signal perfect.') + ' Three hundred were enough, because the LORD fought for them.',
+        text: `${state.wrongTaps ? state.wrongTaps + ' kneeler' + (state.wrongTaps === 1 ? '' : 's') + ' chosen by mistake' : 'Chose only men who lapped'} • ` + (state.spotted ? `Spotted ${state.spotted} time${state.spotted === 1 ? '' : 's'}` : 'Never spotted') + (state.slips ? ` • ${state.slips} slip${state.slips === 1 ? '' : 's'} in the signals.` : ' • every signal perfect.') + ' Three hundred were enough, because the LORD fought for them.',
         verse: '“And they stood every man in his place round about the camp: and all the host ran, and cried, and fled.” (Judges 7:21)',
         button: 'Play again', onRestart: reset,
         celebrate: 'fireworks'
@@ -234,6 +291,67 @@ GameRegistry.register({
     }
 
     // ---- drawing ----
+    const ROBES = ['#7c3f58', '#3f6a8f', '#5d7a3c', '#a5652e', '#6b5a8a'];
+    function waterScene(now) {
+      const s = state;
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#f0b886'); g.addColorStop(0.45, '#c9a97a'); g.addColorStop(1, '#8a9a5a');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);                                   // evening by the well of Harod (7:1)
+      ctx.fillStyle = '#9fb06a'; ctx.beginPath(); ctx.moveTo(0, 110); ctx.quadraticCurveTo(180, 70, W, 110); ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+      ctx.fillStyle = 'rgba(80,90,40,0.35)'; for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.moveTo(i * 44, 112); ctx.lineTo(i * 44 + 6, 96); ctx.lineTo(i * 44 + 12, 112); ctx.fill(); }   // the thousands waiting
+      const wy = C.bankY + 14;                                                        // the water
+      const wg = ctx.createLinearGradient(0, wy, 0, wy + 60); wg.addColorStop(0, '#4f8fbf'); wg.addColorStop(1, '#2a5f86');
+      ctx.fillStyle = wg; ctx.beginPath(); ctx.moveTo(0, wy);
+      for (let x = 0; x <= W; x += 12) ctx.lineTo(x, wy + Math.sin(now / 400 + x / 30) * 3);
+      ctx.lineTo(W, wy + 60); ctx.lineTo(0, wy + 60); ctx.fill();
+      ctx.fillStyle = '#8a9a5a'; ctx.fillRect(0, wy + 60, W, H);
+      // the chosen, standing by themselves (7:5), and Gideon
+      ctx.fillStyle = 'rgba(20,30,45,0.7)'; ArcadeUtil.roundRect(ctx, 10, 410, W - 20, 58, 10); ctx.fill();
+      for (let i = 0; i < s.kept; i++) {
+        const x = 24 + (i % 15) * 21, y = 426 + Math.floor(i / 15) * 24;
+        ctx.fillStyle = ROBES[i % ROBES.length]; ArcadeUtil.roundRect(ctx, x - 5, y, 10, 13, 4); ctx.fill();
+        ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(x, y - 3, 4, 0, Math.PI * 2); ctx.fill();
+      }
+      if (!s.kept) { ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('The men who lap will stand here', W / 2, 444); ctx.textAlign = 'start'; }
+      const sel = L.drinking(s)[cursor];
+      s.men.forEach(m => {
+        const x = m.x, y = m.y, robe = ROBES[m.look];
+        if (m.state === 'kept') return;
+        ctx.save(); ctx.translate(x, y); ctx.scale(1.45, 1.45); ctx.translate(-x, -y);      // drawn large enough to tell apart on a phone
+        ctx.globalAlpha = m.state === 'home' ? Math.max(0, 1 - m.t) : 1;
+        ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.ellipse(x, y + 12, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
+        if (m.state === 'drink' && !m.lapper) {                                        // bowed down on his knees, face to the water
+          ctx.fillStyle = robe; ArcadeUtil.roundRect(ctx, x - 12, y - 4, 24, 13, 6); ctx.fill();
+          ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(x + 2, y + 12, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x + 2, y + 17, 6 + Math.sin(now / 150) * 1.5, 0, Math.PI); ctx.stroke();
+        } else if (m.state === 'drink') {                                              // lapping, hand to his mouth (7:6)
+          ctx.fillStyle = robe; ArcadeUtil.roundRect(ctx, x - 7, y - 10, 14, 20, 5); ctx.fill();
+          ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(x, y - 15, 5.5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#c99a6b'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+          const lift = Math.abs(Math.sin(now / 260 + m.id));
+          ctx.beginPath(); ctx.moveTo(x + 5, y - 6); ctx.lineTo(x + 9, y + 6 - lift * 16); ctx.stroke();
+          ctx.fillStyle = '#9fd0f0'; ctx.beginPath(); ctx.arc(x + 9, y + 4 - lift * 16, 2.2, 0, Math.PI * 2); ctx.fill();
+        } else {                                                                       // walking down to the water, or home again
+          const step = Math.sin(now / 110 + m.id) * 2;
+          ctx.fillStyle = robe; ArcadeUtil.roundRect(ctx, x - 7, y - 10, 14, 20 + step * 0.2, 5); ctx.fill();
+          ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(x, y - 15, 5.5, 0, Math.PI * 2); ctx.fill();
+        }
+        if (m.state === 'drink') {                                                     // how long he'll drink
+          const k = Math.max(0, 1 - m.t / m.drink);
+          ctx.strokeStyle = m === sel ? '#ffe08a' : 'rgba(255,255,255,0.55)'; ctx.lineWidth = m === sel ? 3 : 2;
+          ctx.beginPath(); ctx.arc(x, y - 2, 17, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      });
+      if (s.waterT < 4) {
+        ctx.fillStyle = 'rgba(20,30,45,0.8)'; ArcadeUtil.roundRect(ctx, 18, 150, W - 36, 58, 12); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 13px sans-serif';
+        ctx.fillText('Tap the men who lap with a hand to the mouth', W / 2, 172);
+        ctx.font = 'italic 12px serif'; ctx.fillText('“By the three hundred men that lapped will I save you” (7:7)', W / 2, 192); ctx.textAlign = 'start';
+      }
+    }
+
     function sky(now) {
       const g = ctx.createLinearGradient(0, 0, 0, H);
       g.addColorStop(0, '#0a1024'); g.addColorStop(1, '#1d2740');
@@ -307,6 +425,15 @@ GameRegistry.register({
 
     function draw(now, dt) {
       const s = state;
+      if (s.phase === 'water') {
+        waterScene(now);
+        for (let i = shards.length - 1; i >= 0; i--) {
+          const p = shards[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
+          if (p.life <= 0) { shards.splice(i, 1); continue; }
+          ctx.fillStyle = '#ffe08a'; ctx.fillRect(p.x, p.y, 3, 3);
+        }
+        return;
+      }
       sky(now);
       camp(now);
       for (let i = 0; i < 3; i++) company(i, now);
@@ -356,8 +483,29 @@ GameRegistry.register({
       }
     }
 
+    function chooseAt(res, m) {
+      if (res === 'kept') { ArcadeUtil.toast(stage, `${state.kept * 10} chosen`, 600); if (m) for (let k = 0; k < 6; k++) shards.push({ x: m.x, y: m.y - 10, vx: (Math.random() - 0.5) * 80, vy: -Math.random() * 90, life: 0.5 }); }
+      if (res === 'wrong') ArcadeUtil.toast(stage, 'He bowed down on his knees to drink: let him go home.', 1300);
+      if (res === 'early') ArcadeUtil.toast(stage, 'Wait to see how he drinks.', 800);
+      if (state.phase === 'sneak') { ArcadeUtil.toast(stage, '“By the three hundred men that lapped will I save you” (Judges 7:7)', 2600); buildPad(); }
+      updateHud();
+    }
+    const unbindPointer = ArcadeUtil.bindPointer(canvas, {
+      onDown: p => {
+        if (state.phase !== 'water') return;
+        let near = null, bd = C.tapR;
+        state.men.forEach(m => { const d = Math.hypot(m.x - p.x, m.y - p.y); if ((m.state === 'drink' || m.state === 'walk') && d < bd) { bd = d; near = m; } });
+        chooseAt(L.tapMan(state, p.x, p.y), near);
+      }
+    });
     function onKey(e) {
       if (ArcadeUtil.typingInField(e) || e.repeat) return;
+      if (state.phase === 'water') {
+        const list = L.drinking(state);
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); cursor = Math.max(0, Math.min(list.length - 1, cursor + (e.key === 'ArrowRight' ? 1 : -1))); return; }
+        if ((e.key === ' ' || e.key === 'Enter') && list.length) { e.preventDefault(); const m = list[Math.min(cursor, list.length - 1)]; chooseAt(L.chooseMan(state, m.id), m); }
+        return;
+      }
       if (state.phase === 'sneak' && /^[1-3]$/.test(e.key)) { e.preventDefault(); move(+e.key - 1); }
       else if ((state.phase === 'repeat' || state.phase === 'watch') && /^[1-4]$/.test(e.key)) { e.preventDefault(); act(L.ACTIONS[+e.key - 1]); }
     }
@@ -371,6 +519,9 @@ GameRegistry.register({
         if (e.startsWith('show:')) { const a = e.slice(5); demo = { a, life: 0.7 }; effectGideon(a); }
         if (e === 'your-turn') ArcadeUtil.toast(stage, 'Your turn: do likewise!', 900);
       });
+      if (ev.includes('missed')) ArcadeUtil.toast(stage, 'One who lapped went home. Watch for the hand to the mouth!', 1000);
+      if (state.phase !== lastPhase && (state.phase === 'sneak' || lastPhase === 'water')) buildPad();
+      const dl = L.drinking(state).length; if (cursor >= dl) cursor = Math.max(0, dl - 1);
       updateHud();
       if (state.over && !overShown) { overShown = true; setTimeout(() => { if (state.over && !overlay) showEnd(); }, 300); }
       draw(now, dt);
@@ -384,7 +535,7 @@ GameRegistry.register({
     }
 
     return {
-      unmount() { stopLoop(); unfit(); window.removeEventListener('keydown', onKey); },
+      unmount() { stopLoop(); unbindPointer(); unfit(); window.removeEventListener('keydown', onKey); },
       _state: () => state
     };
   }
