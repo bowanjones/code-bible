@@ -142,3 +142,58 @@ test('a careful runner reaches the far shore', () => {
   }
   assert.ok(wins >= 3, `only ${wins} of 4 bot runs reached the shore`);
 });
+
+test('the run follows the story: the desert, the sea parting, then the path through the sea', () => {
+  assert.equal(L.zoneAt(0), 'desert');
+  assert.equal(L.zoneAt(C.desertEnd + 1), 'parting');
+  assert.equal(L.zoneAt(C.desertEnd + C.parting + 1), 'sea');
+  const s = L.newState(seeded(3));
+  s.started = true;
+  s.dist = C.desertEnd - 5; s.nextRow = 1e9;
+  const ev = run(s, 12);
+  assert.ok(ev.includes('zone:parting') && ev.includes('zone:sea'));
+  assert.ok(ev.includes('ach:parted'));
+});
+
+test('nothing is in the way while the sea parts, and obstacles know which part they are in', () => {
+  const s = L.newState(seeded(4));
+  s.started = true;
+  const seen = [];
+  for (let t = 0; t < 120 && !s.over; t += 1 / 30) {
+    L.step(s, 1 / 30);
+    s.obstacles.forEach(o => { if (!o.seen) { o.seen = true; seen.push({ at: s.dist + o.z, zone: o.zone }); } });
+    s.obstacles.forEach(o => { o.hit = true; });          // run through everything: we only look at where things are
+    s.chase = 0;
+  }
+  assert.ok(seen.length > 20);
+  seen.forEach(o => assert.ok(o.at < C.desertEnd - 20 || o.at > C.desertEnd + C.parting, `an obstacle at ${o.at.toFixed(0)} m`));
+  assert.ok(seen.some(o => o.zone === 'desert') && seen.some(o => o.zone === 'sea'));
+});
+
+test('a floating jewel is only caught with a jump, and a jump goes clearly higher than it', () => {
+  const peak = C.jumpV * C.jumpV / (2 * C.gravity);
+  assert.ok(peak > C.floatH + 0.3, `the jump peaks at ${peak.toFixed(2)}, the jewel floats at ${C.floatH}`);
+  const s = fresh();
+  s.jewels.push({ z: 4, lane: 0, h: C.floatH, gold: true });
+  run(s, 1);
+  assert.equal(s.jewelCount, 0, 'running under it misses it');
+  const t = fresh();
+  t.jewels.push({ z: 4, lane: 0, h: C.floatH, gold: true });
+  run(t, 0.12); L.input(t, 'up');
+  const ev = run(t, 1);
+  assert.equal(t.jewelCount, 1, 'jumping catches it');
+  assert.ok(ev.includes('leap'));
+});
+
+test('jewels over a log float at jump height; jewels in an open lane lie on the ground', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const s = L.newState(seeded(seed));
+    s.started = true;
+    run(s, 0.05);
+    s.obstacles.filter(o => o.kind === 'low').forEach(o => {
+      const near = s.jewels.filter(j => j.lane === o.lane && Math.abs(j.z - o.z) < 2);
+      near.forEach(j => assert.equal(j.h, C.floatH));
+    });
+    s.jewels.forEach(j => assert.ok(j.h === 0 || j.h === C.floatH));
+  }
+});

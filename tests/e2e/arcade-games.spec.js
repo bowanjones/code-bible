@@ -667,3 +667,35 @@ test("Saul's Camp: creep through the cave and cut Saul's robe, get caught in the
   await expect(page.locator('.arcade-over')).toContainText('spared the LORD’s anointed');
   expect(await page.evaluate(() => Storage.getHighScore('saulscamp'))).toBeGreaterThan(0);
 });
+
+test('Exodus Escape: real touch swipes change lanes, jump and slide; the desert gives way to the sea', async ({ page }) => {
+  await openGame(page, 'runner');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const box = await page.locator('.arcade-canvas').boundingBox();
+  const cx = box.x + box.width / 2, cy = box.y + box.height * 0.6;
+  // A finger swipe, sent as real touch events: down, a few moves, up.
+  async function swipe(dx, dy, steps = 4) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy }] });
+    for (let i = 1; i <= steps; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx + dx * i / steps, y: cy + dy * i / steps }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await swipe(-80, 0);
+  expect(await st(page, 'return [s.started, s.lane].join()')).toBe('true,-1');
+  await st(page, 's.nextRow = 1e9; s.obstacles = []; s.jewels = [];');
+  await swipe(90, 6);
+  expect(await st(page, 'return s.lane')).toBe(0);
+  // A quick flick with a single move still counts.
+  await swipe(0, -60, 1);
+  expect(await st(page, 'return s.vy > 0 || s.y > 0')).toBe(true);
+  await page.waitForFunction(() => currentGame.instance._state().y === 0);
+  await swipe(0, 70);
+  expect(await st(page, 'return s.slide > 0')).toBe(true);
+  // The desert first, then the sea parts.
+  await expect(hud(page)).toContainText('The desert');
+  await st(page, 's.dist = ExodusEscapeLogic.CFG.desertEnd - 2; s.chase = 0;');
+  await expect(hud(page)).toContainText('The sea parts', { timeout: 5_000 });
+  await st(page, 's.dist = ExodusEscapeLogic.CFG.desertEnd + ExodusEscapeLogic.CFG.parting - 1;');
+  await expect(page.locator('.arcade-banner', { hasText: 'midst of the sea' })).toBeVisible({ timeout: 5_000 });
+  await expect(hud(page)).toContainText('to the far shore');
+});

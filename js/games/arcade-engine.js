@@ -266,37 +266,52 @@ const ArcadeUtil = {
   // Swipes and taps on an element. A short press is a tap; a drag of 22px+ is a swipe.
   //   onSwipe('up'|'down'|'left'|'right'), onTap({x,y}) in canvas pixels.
   bindSwipe(el, { onSwipe, onTap } = {}) {
+    // Works with pointer events (mouse, pen, touch) and falls back to touch events on old
+    // browsers. The finger is captured, so a swipe that leaves the element still counts, and a
+    // quick flick that sends few move events is caught when the finger lifts.
     let start = null;
-    const local = e => {
+    const local = (cx, cy) => {
       const r = el.getBoundingClientRect();
-      return { x: (e.clientX - r.left) * ((el.logicalWidth || el.width || r.width) / r.width), y: (e.clientY - r.top) * ((el.logicalHeight || el.height || r.height) / r.height) };
+      return { x: (cx - r.left) * ((el.logicalWidth || el.width || r.width) / r.width), y: (cy - r.top) * ((el.logicalHeight || el.height || r.height) / r.height) };
     };
-    const down = e => { e.preventDefault(); start = { x: e.clientX, y: e.clientY, p: local(e), done: false }; };
-    const move = e => {
+    const onControl = e => e.target && e.target.closest && e.target.closest('button, a, input, select, textarea');
+    const dirOf = (dx, dy) => (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+    const begin = (id, cx, cy) => { start = { id, x: cx, y: cy, p: local(cx, cy), done: false }; };
+    const drag = (cx, cy) => {
       if (!start || start.done) return;
-      e.preventDefault();
-      const dx = e.clientX - start.x, dy = e.clientY - start.y;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) >= 22) {
+      const dx = cx - start.x, dy = cy - start.y;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) >= 20) {
         start.done = true;                       // a swipe fires mid-drag, so it feels immediate
-        onSwipe && onSwipe(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+        onSwipe && onSwipe(dirOf(dx, dy));
       }
     };
-    const up = e => {
+    const finish = (cx, cy, cancelled) => {
       if (!start) return;
-      e.preventDefault();
-      if (!start.done && onTap) onTap(start.p);
+      if (!start.done && !cancelled && cx != null) {
+        const dx = cx - start.x, dy = cy - start.y;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) >= 12) onSwipe && onSwipe(dirOf(dx, dy));   // a quick flick
+        else if (onTap) onTap(start.p);
+      }
       start = null;
     };
-    el.addEventListener('pointerdown', down);
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-    return () => {
-      el.removeEventListener('pointerdown', down);
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
+    const down = e => {
+      if (onControl(e) || (start && start.id !== e.pointerId)) return;
+      e.preventDefault();
+      begin(e.pointerId, e.clientX, e.clientY);
+      try { el.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     };
+    const move = e => { if (start && start.id === e.pointerId) { e.preventDefault(); drag(e.clientX, e.clientY); } };
+    const up = e => { if (start && start.id === e.pointerId) { e.preventDefault(); finish(e.clientX, e.clientY, false); } };
+    const cancel = e => { if (start && start.id === e.pointerId) finish(null, null, true); };
+    const tStart = e => { if (onControl(e)) return; const t = e.changedTouches[0]; e.preventDefault(); begin('t' + t.identifier, t.clientX, t.clientY); };
+    const tMove = e => { const t = e.changedTouches[0]; if (start) { e.preventDefault(); drag(t.clientX, t.clientY); } };
+    const tEnd = e => { const t = e.changedTouches[0]; if (start) finish(t.clientX, t.clientY, e.type === 'touchcancel'); };
+    const usePointer = typeof window !== 'undefined' && 'PointerEvent' in window;
+    const pairs = usePointer
+      ? [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', cancel]]
+      : [['touchstart', tStart], ['touchmove', tMove], ['touchend', tEnd], ['touchcancel', tEnd]];
+    pairs.forEach(([type, fn]) => el.addEventListener(type, fn, { passive: false }));
+    return () => pairs.forEach(([type, fn]) => el.removeEventListener(type, fn, { passive: false }));
   },
 
   // A row of big on-screen buttons that can be held down (move left/right, fire...).
