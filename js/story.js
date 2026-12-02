@@ -314,6 +314,30 @@ function renderStoryProfile() {
 // Quick goal choices, in minutes a day.
 const GOAL_PRESETS = [5, 10, 15, 30, 45, 60];
 
+// Meeting your goal unlocks a reward verse for that day or week, shown on the home screen.
+// (KJV wording, checked against the text in versions/KJV.)
+const GOAL_REWARD_VERSES = [
+  { ref: 'Psalms 119:105', text: 'Thy word is a lamp unto my feet, and a light unto my path.' },
+  { ref: 'Psalms 119:11', text: 'Thy word have I hid in mine heart, that I might not sin against thee.' },
+  { ref: 'Isaiah 40:8', text: 'The grass withereth, the flower fadeth: but the word of our God shall stand for ever.' },
+  { ref: 'Psalms 119:130', text: 'The entrance of thy words giveth light; it giveth understanding unto the simple.' },
+  { ref: 'Psalms 1:2', text: 'But his delight is in the law of the LORD; and in his law doth he meditate day and night.' },
+  { ref: 'James 1:22', text: 'But be ye doers of the word, and not hearers only, deceiving your own selves.' },
+  { ref: 'Matthew 4:4', text: 'Man shall not live by bread alone, but by every word that proceedeth out of the mouth of God.' },
+  { ref: 'Philippians 4:13', text: 'I can do all things through Christ which strengtheneth me.' },
+  { ref: 'Galatians 6:9', text: 'And let us not be weary in well doing: for in due season we shall reap, if we faint not.' },
+  { ref: 'Psalms 19:10', text: 'More to be desired are they than gold, yea, than much fine gold: sweeter also than honey and the honeycomb.' },
+  { ref: 'Proverbs 3:5', text: 'Trust in the LORD with all thine heart; and lean not unto thine own understanding.' },
+  { ref: 'Psalms 119:103', text: 'How sweet are thy words unto my taste! yea, sweeter than honey to my mouth!' }
+];
+
+// The same verse all day (or all week) for a given period, different from one period to the next.
+function goalRewardVerse(periodKey) {
+  let h = 0;
+  for (let i = 0; i < periodKey.length; i++) h = (h * 31 + periodKey.charCodeAt(i)) >>> 0;
+  return GOAL_REWARD_VERSES[h % GOAL_REWARD_VERSES.length];
+}
+
 // The goal tracker. Used on the Story home (compact) and in Settings.
 function renderStoryGoal(el, opts) {
   if (!el) return;
@@ -335,19 +359,23 @@ function renderStoryGoal(el, opts) {
     if (btn) btn.onclick = () => openSettingsSection('goalSection');
     return;
   }
-  const dots = p.history.map(h => `<div class="goal-day${h.met ? ' met' : ''}${h.current ? ' current' : ''}${h.future ? ' future' : ''}" title="${escapeText(h.key)}: ${h.value}"><span>${escapeText(h.label)}</span></div>`).join('');
+  const dots = p.history.map(h => `<div class="goal-day${h.met ? ' met' : ''}${h.current ? ' current' : ''}${h.future ? ' future' : ''}" title="${escapeText(h.key)}: ${h.value}"><span>${h.met ? '&#10003;' : escapeText(h.label)}</span></div>`).join('');
+  const cur = p.history.find(h => h.current);
+  const reward = p.met && cur ? goalRewardVerse(cur.key) : null;
   el.innerHTML = `
     <div class="goal-card${p.met ? ' met' : ''}">
+      ${p.met ? `<div class="goal-met-banner"><span class="goal-met-icon" aria-hidden="true">&#127881;</span><div><strong>Goal met ${escapeText(p.periodLabel)}!</strong><span>${p.inRow > 1 ? `${p.inRow} ${p.goal.per === 'day' ? 'days' : 'weeks'} in a row` : 'Well done'}</span></div></div>` : ''}
       <div class="goal-top">
         <span class="goal-title">${escapeText(Habits.describeGoal(p.goal))}</span>
         <span class="goal-count">${p.value} / ${p.target} ${escapeText(p.periodLabel)}</span>
       </div>
       <div class="goal-bar"><div style="width:${Math.round(p.fraction * 100)}%"></div></div>
       <div class="goal-days">${dots}</div>
-      <p class="goal-note">${p.met
-        ? (p.inRow > 1 ? `Goal met ${p.inRow} ${p.goal.per === 'day' ? 'days' : 'weeks'} in a row.` : `Goal met ${p.periodLabel}. Well done.`)
-        : `${p.target - p.value} more ${escapeText(Habits.GOAL_TYPES[p.goal.type].unit)}${p.target - p.value === 1 ? '' : 's'} to go ${p.periodLabel}.`}</p>
+      ${p.met ? '' : `<p class="goal-note">${p.target - p.value} more ${escapeText(Habits.GOAL_TYPES[p.goal.type].unit)}${p.target - p.value === 1 ? '' : 's'} to go ${p.periodLabel}.</p>`}
+      ${reward ? `<div class="goal-reward"><div class="goal-reward-top"><p class="goal-reward-label">&#128275; Unlocked: your reward verse</p><button type="button" class="link-btn goal-reward-share">Share</button></div><blockquote>&ldquo;${escapeText(reward.text)}&rdquo;<cite>${escapeText(reward.ref)} KJV</cite></blockquote></div>` : ''}
     </div>`;
+  const shareBtn = el.querySelector('.goal-reward-share');
+  if (shareBtn && typeof shareGoalCard === 'function') shareBtn.onclick = () => shareGoalCard(p, reward);
 }
 
 function renderUpNext() {

@@ -1,15 +1,77 @@
 // The whole app, as a person uses it: Story, Bible, Library, Friends, Settings.
-const { test, expect, startApp, tab, expectView, evalSafe } = require('./helpers/fixtures');
+const { test, expect, startApp, tab, expectView, evalSafe, skipTutorial } = require('./helpers/fixtures');
 
 test.describe('start-up', () => {
-  test('@smoke boots to the Story home with no errors and asks for a Bible version once', async ({ page }) => {
+  test('@smoke boots to the Story home and walks a new reader through the tutorial once', async ({ page }) => {
     await page.goto('/index.html');
-    await expect(page.locator('#versionModal')).toBeVisible();
-    await page.locator('#versionModalGrid .version-btn').first().click();
-    await expect(page.locator('#versionModal')).toBeHidden();
-    await expectView(page, 'view-story');
+    const tut = page.locator('.tutorial-overlay');
+    await expect(tut).toBeVisible();
+    await page.click('[data-tut="next"]');                                        // welcome
+    // Only KJV can be picked for now; the others are listed as coming soon.
+    await expect(page.locator('#tutVersionGrid .version-btn')).toHaveCount(5);
+    await expect(page.locator('#tutVersionGrid .version-btn.coming-soon')).toHaveCount(4);
+    await expect(page.locator('#tutVersionGrid .version-btn.active')).toHaveText('KJV');
+    await page.click('[data-tut="next"]');
+    await page.fill('#tutName', 'Sam');                                          // name & badge
+    await page.locator('.tut-badges [data-badge]').first().click();
+    await page.click('[data-tut="next"]');
+    await page.click('[data-goal="m10"]');                                       // goal, no reminders
+    await page.click('[data-remind="none"]');
+    await page.click('[data-tut="next"]');
+    await page.click('[data-tut="back"]');                                       // back works
+    await expect(page.locator('[data-goal="m10"]')).toHaveClass(/active/);
+    await page.click('[data-tut="next"]');
+    // The tour of the app, up to opening the first reading.
+    while (await tut.getAttribute('data-step') !== 'open-reading') await page.click('[data-tut="next"]');
+    await expect(tut).toContainText('first reading, Sam');
+    await page.click('[data-tut="next"]');
+    // Then the real reading screen, trying each part.
+    await expectView(page, 'view-story-read');
+    await expect(tut).toHaveAttribute('data-step', 'read-tabs');
+    await expect(tut.locator('.tut-text')).toContainText('Scripture');
+    await page.click('#storyReadTabs [data-tab="devotional"]');                  // the real tab works
+    await expect(page.locator('#devotionalText')).toBeVisible();
+    await expect(tut.locator('.tut-text')).toContainText('Devotional is a short reflection');
+    await page.click('#storyReadTabs [data-tab="notes"]');
+    await expect(tut.locator('.tut-text')).toContainText('Notes are yours');
+    await page.click('[data-tut="next"]');
+    await expect(tut).toHaveAttribute('data-step', 'read-verse');
+    await page.locator('#storyReadBody .verse').first().click();                // tap a verse
+    await expect(tut.locator('.tut-text')).toContainText('selected');
+    await page.click('[data-tut="next"]');
+    await expect(page.locator('#noteFabBar')).toBeVisible();
+    await page.click('[data-tut="next"]');
+    await expect(tut).toHaveAttribute('data-step', 'read-lookup');
+    await expect(page.locator('#studyModal')).toBeVisible();                   // shown, not searched
+    await page.click('[data-tut="next"]');
+    await expect(page.locator('#studyModal')).toBeHidden();
+    while (await tut.getAttribute('data-step') !== 'done') await page.click('[data-tut="next"]');
+    await expect(tut).toContainText('all set, Sam');
+    await page.click('[data-tut="next"]');                                       // start reading
+    await expect(tut).toHaveCount(0);
+    await expectView(page, 'view-story-read');                                  // right where they need to be
+    await expect(page.locator('#storyReadBody .verse.selected')).toHaveCount(0);
+    const st = await page.evaluate(() => Storage.state);
+    expect(st.tutorialDone).toBe(true);
+    expect(st.bibleVersion).toBe('KJV');
+    expect(st.profile.name).toBe('Sam');
+    expect(st.goal).toMatchObject({ type: 'minutes', amount: 10, per: 'day' });
+    expect(st.reminder.freq).toBe('none');
     await page.reload();
-    await expect(page.locator('#versionModal')).toBeHidden();          // remembered
+    await page.waitForFunction(() => document.body.dataset.ready === '1');
+    await expect(tut).toHaveCount(0);                                            // only once
+  });
+
+  test('the tutorial can be skipped, and replayed from Settings', async ({ page }) => {
+    await page.goto('/index.html');
+    await expect(page.locator('.tutorial-overlay')).toBeVisible();
+    await skipTutorial(page);
+    await expectView(page, 'view-story');
+    expect(await page.evaluate(() => [Storage.state.tutorialDone, Storage.state.bibleVersion])).toEqual([true, 'KJV']);
+    await tab(page, 'settings');
+    await page.click('#replayTutorialBtn');
+    await expect(page.locator('.tutorial-overlay')).toBeVisible();
+    await skipTutorial(page);
   });
 
   test('@smoke works when hosted in a sub-folder, like GitHub Pages', async ({ page }) => {
@@ -58,8 +120,8 @@ test.describe('Story mode', () => {
 
     await page.click('#beatBarBtn');
     expect(await page.evaluate(() => Storage.isBeatComplete('gen1a-game'))).toBe(true);
-    await expectView(page, 'view-story');                                      // came in through Continue, so return to Story home
-    await expect(page.locator('#storyContinueBtn')).toBeVisible();
+    await expectView(page, 'view-story-read');                                 // straight on to the next reading
+    await expect(page.locator('#storyReadLabel')).toContainText('Genesis 1:9-19');
   });
 
   test('finishing a stop opened from an arc list returns to that arc list', async ({ page }) => {
@@ -71,7 +133,7 @@ test.describe('Story mode', () => {
     await expectView(page, 'view-story-read');
     await page.click('#storyReadNextBtn');
     await expectView(page, 'view-arcade');
-    await page.click('#beatBarBtn');
+    await page.click('#beatBarBackBtn');
     await expectView(page, 'view-arc');                                        // back where they started
     await expect(page.locator('.beat-row').nth(1)).not.toHaveClass(/locked/);
   });
@@ -285,12 +347,14 @@ test.describe('Settings', () => {
     await expect(page.locator('body')).toHaveClass(/theme-dark/);
   });
 
-  test('choosing a Bible version changes the text that loads', async ({ page }) => {
+  test('only KJV can be chosen for now; the other versions say coming soon', async ({ page }) => {
     await startApp(page);
     await tab(page, 'settings');
-    await expect(page.locator('#versionGrid .version-btn')).toHaveCount(5);       // local dev: everything is available
-    await page.locator('#versionGrid .version-btn', { hasText: 'ESV' }).click();
-    expect(await page.evaluate(() => Storage.state.bibleVersion)).toBe('ESV');
+    await expect(page.locator('#versionGrid .version-btn')).toHaveCount(5);
+    await expect(page.locator('#versionGrid .version-btn', { hasText: 'ESV' })).toBeDisabled();
+    await expect(page.locator('#versionGrid .version-btn', { hasText: 'ESV' })).toContainText('Coming soon');
+    await expect(page.locator('#versionGrid .version-btn.active')).toHaveText('KJV');
+    expect(await page.evaluate(() => Bible.activeVersion())).toBe('KJV');
   });
 
   test('@smoke a site that ships only KJV offers only KJV, even if another version was saved', async ({ page }) => {
@@ -298,8 +362,8 @@ test.describe('Settings', () => {
     await page.addInitScript(() => localStorage.setItem('bible-companion-v1', JSON.stringify({ bibleVersion: 'ESV', versionChosen: true })));
     await startApp(page);
     await tab(page, 'settings');
-    await expect(page.locator('#versionGrid .version-btn')).toHaveCount(1);
-    await expect(page.locator('#versionGrid .version-btn')).toHaveText('KJV');
+    await expect(page.locator('#versionGrid .version-btn:not([disabled])')).toHaveCount(1);
+    await expect(page.locator('#versionGrid .version-btn:not([disabled])')).toHaveText('KJV');
     await expect(page.locator('#versionGrid .version-btn.active')).toHaveText('KJV');
     await page.click('.bottom-nav [data-tab="bible"]');
     await page.locator('#bookList .row', { hasText: 'Genesis' }).first().click();

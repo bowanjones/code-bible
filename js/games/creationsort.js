@@ -2,8 +2,8 @@
 // "Sort of Creation" — the Story game for the end of Genesis 1.
 // Phase 1: read a short "God said..." quote and name which day it belongs to.
 // Phase 2: sort every created thing (light, darkness, sky, land, plants, sun,
-// moon, stars, creatures, humans...) into its day, tap-to-select then
-// tap-a-bucket, same interaction pattern as the matching game.
+// moon, stars, creatures, humans...) into its day: drag a card onto its day, or tap the
+// card and then the day, same as the matching game.
 
 const CREATION_SORT_QUOTES = [
   { day: 1, quizLabel: 'Day 1 — Light & Darkness', bucketLabel: 'Day 1', quote: '"And God said, Let there be light: and there was light."' },
@@ -75,12 +75,25 @@ GameRegistry.register({
       selectedChip = null;
       container.innerHTML = `
         <p class="section-heading" style="margin-top:0;">Now put everything in its place</p>
-        <p class="hint" style="margin-top:-4px;">Tap a card below, then tap the day it belongs to.</p>
+        <p class="hint" style="margin-top:-4px;">Drag each card onto the day it belongs to, or tap a card and then its day.</p>
         <div class="cs-bank" id="csBank"></div>
         <div class="cs-buckets" id="csBuckets"></div>`;
       const bankEl = container.querySelector('#csBank');
       const bucketsEl = container.querySelector('#csBuckets');
       let anyLeft = false;
+      // Put an item into a day's bucket: right answers stay, wrong ones shake.
+      const placeInto = (item, d, bucket) => {
+        if (item.day === d.day) {
+          item.placed = true;
+          placedCount++;
+          selectedChip = null;
+          renderSort();
+          if (placedCount === bank.length) setTimeout(renderDone, 250);
+        } else {
+          bucket.classList.add('cs-wrong');
+          setTimeout(() => bucket.classList.remove('cs-wrong'), 400);
+        }
+      };
       bank.forEach(item => {
         if (item.placed) return;
         anyLeft = true;
@@ -93,28 +106,21 @@ GameRegistry.register({
           chip.classList.add('selected');
           selectedChip = item;
         };
+        enableDragDrop(chip, {
+          targets: () => Array.from(bucketsEl.querySelectorAll('.cs-bucket')),
+          onDrop: bucket => placeInto(item, bucketOrder[Number(bucket.dataset.i)], bucket)
+        });
         bankEl.appendChild(chip);
       });
       if (!anyLeft) bankEl.innerHTML = '<p class="hint" style="margin:0;">All sorted!</p>';
-      bucketOrder.forEach(d => {
+      bucketOrder.forEach((d, i) => {
         const bucket = document.createElement('div');
         bucket.className = 'cs-bucket';
+        bucket.dataset.i = i;
         const placedHere = bank.filter(i => i.placed && i.day === d.day).map(i => i.name);
         bucket.innerHTML = `<div class="cs-bucket-label">${d.bucketLabel}</div>
           <div class="cs-bucket-items">${placedHere.map(n => `<span class="cs-placed">&#10003; ${n}</span>`).join('')}</div>`;
-        bucket.onclick = () => {
-          if (!selectedChip) return;
-          if (selectedChip.day === d.day) {
-            selectedChip.placed = true;
-            placedCount++;
-            selectedChip = null;
-            renderSort();
-            if (placedCount === bank.length) setTimeout(renderDone, 250);
-          } else {
-            bucket.classList.add('cs-wrong');
-            setTimeout(() => bucket.classList.remove('cs-wrong'), 400);
-          }
-        };
+        bucket.onclick = () => { if (selectedChip) placeInto(selectedChip, d, bucket); };
         bucketsEl.appendChild(bucket);
       });
     }

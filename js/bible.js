@@ -7,6 +7,14 @@ const Bible = {
   // (KJV) is published; copyrighted translations stay on your own machine.
   availableVersions: null,
 
+  // Translations that are finished and ready to read. Everything else is listed as
+  // "Coming soon" (greyed out) in the version pickers until its text is added here.
+  readyVersions: ['KJV'],
+
+  isReady(version) {
+    return this.readyVersions.includes(version) && (!this.availableVersions || this.availableVersions.includes(version));
+  },
+
   loadAvailableVersions() {
     return fetch('versions/available.json')
       .then(r => (r.ok ? r.json() : null))
@@ -20,7 +28,7 @@ const Bible = {
   // here (e.g. synced from a dev machine that has ESV), fall back gracefully.
   activeVersion() {
     const saved = (Storage.state && Storage.state.bibleVersion) || 'KJV';
-    if (this.availableVersions && !this.availableVersions.includes(saved)) return this.availableVersions[0];
+    if (!this.isReady(saved)) return this.readyVersions.find(v => this.isReady(v)) || 'KJV';
     return saved;
   },
 

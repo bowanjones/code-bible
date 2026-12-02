@@ -656,3 +656,228 @@ grant execute on function public.plan_progress(text, jsonb)            to authen
 grant execute on function public.plan_comments_list(text, integer)     to authenticated;
 grant execute on function public.plan_comment_add(text, integer, text) to authenticated;
 grant execute on function public.plan_comment_delete(bigint)           to authenticated;
+
+-- ------------------------------------------------------- sharing scripture and notes with friends
+-- A reader can send a passage of scripture, or their notes on a chapter, to one of their friends,
+-- with an optional comment. Both of them can then talk about it in a short comment thread.
+-- Only ACCEPTED friends can send to each other or see a share, and a share disappears for both
+-- people if they stop being friends. Either person can hide a share from their own list; once both
+-- have, it is deleted.
+--
+-- Same safety design as friends: no direct access to these tables (RLS on, no policies, no grants).
+-- Everything goes through the functions below, which check who is calling and that you're friends.
+
+create table if not exists public.scripture_shares (
+  id               bigint generated always as identity primary key,
+  sender           uuid not null references auth.users (id) on delete cascade,
+  recipient        uuid not null references auth.users (id) on delete cascade,
+  kind             text not null,                          -- 'scripture' (a passage) or 'note' (your notes)
+  book             text not null,
+  chapter          integer not null,
+  verse            integer,                                -- first verse, so it can be opened in the Bible
+  ref              text not null,                          -- "Genesis 1:3-5 KJV", "Genesis 1 notes"
+  passage          text not null default '',
+  note             text not null default '',               -- the sender's comment
+  sender_seen      boolean not null default true,          -- has each of them seen the latest?
+  recipient_seen   boolean not null default false,
+  sender_hidden    boolean not null default false,
+  recipient_hidden boolean not null default false,
+  created_at       timestamptz not null default now(),
+  constraint scripture_shares_not_self check (sender <> recipient),
+  constraint scripture_shares_kind check (kind in ('scripture', 'note')),
+  constraint scripture_shares_book check (book ~ '^[A-Za-z0-9 ]{1,40}$'),
+  constraint scripture_shares_chapter check (chapter between 1 and 150),
+  constraint scripture_shares_verse check (verse is null or verse between 1 and 200),
+  constraint scripture_shares_ref check (char_length(btrim(ref)) between 1 and 80),
+  constraint scripture_shares_passage check (char_length(passage) <= 20000),
+  constraint scripture_shares_note check (char_length(note) <= 1000),
+  constraint scripture_shares_something check (btrim(passage) <> '' or btrim(note) <> '')
+);
+create index if not exists scripture_shares_recipient on public.scripture_shares (recipient, created_at desc);
+create index if not exists scripture_shares_sender on public.scripture_shares (sender, created_at desc);
+alter table public.scripture_shares enable row level security;
+revoke all on public.scripture_shares from anon, authenticated;
+
+create table if not exists public.share_comments (
+  id         bigint generated always as identity primary key,
+  share_id   bigint not null references public.scripture_shares (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  body       text not null,
+  created_at timestamptz not null default now(),
+  constraint share_comments_body check (char_length(btrim(body)) between 1 and 1000)
+);
+create index if not exists share_comments_share on public.share_comments (share_id, created_at);
+alter table public.share_comments enable row level security;
+revoke all on public.share_comments from anon, authenticated;
+
+-- Send a passage or your notes to a friend.
+-- Returns: sent | not_found | not_friends | need_username | too_many
+create or replace function public.share_send(p_username text, p_kind text, p_book text, p_chapter integer,
+  p_verse integer, p_ref text, p_passage text, p_note text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me    uuid := auth.uid();
+  v_other uuid;
+begin
+  if v_me is null then
+    raise exception 'Not signed in';
+  end if;
+  if not exists (select 1 from public.profiles where user_id = v_me) then
+    return 'need_username';
+  end if;
+  select user_id into v_other from public.profiles where lower(username) = lower(btrim(p_username));
+  if v_other is null or v_other = v_me then
+    return 'not_found';
+  end if;
+  if not exists (select 1 from public.friendships f
+                  where f.status = 'accepted'
+                    and ((f.user_a = v_me and f.user_b = v_other) or (f.user_a = v_other and f.user_b = v_me))) then
+    return 'not_friends';
+  end if;
+  if (select count(*) from public.scripture_shares where sender = v_me and created_at > now() - interval '1 day') >= 200 then
+    return 'too_many';
+  end if;
+  insert into public.scripture_shares (sender, recipient, kind, book, chapter, verse, ref, passage, note)
+  values (v_me, v_other, p_kind, btrim(p_book), p_chapter, p_verse, btrim(p_ref), coalesce(p_passage, ''), btrim(coalesce(p_note, '')));
+  return 'sent';
+end;
+$$;
+
+-- Everything you've sent and been sent (still friends, not hidden by you), newest first.
+create or replace function public.shares_inbox()
+returns table (share_id bigint, from_user text, to_user text, mine boolean, kind text, book text, chapter integer,
+  verse integer, ref text, passage text, note text, unread boolean, created_at timestamptz, comment_count bigint)
+language sql
+security definer
+stable
+set search_path = ''
+as $$
+  select s.id, ps.username, pr.username, s.sender = auth.uid(), s.kind, s.book, s.chapter,
+         s.verse, s.ref, s.passage, s.note,
+         case when s.sender = auth.uid() then not s.sender_seen else not s.recipient_seen end, s.created_at,
+         (select count(*) from public.share_comments c where c.share_id = s.id)
+    from public.scripture_shares s
+    join public.profiles ps on ps.user_id = s.sender
+    join public.profiles pr on pr.user_id = s.recipient
+   where auth.uid() is not null
+     and ((s.sender = auth.uid() and not s.sender_hidden) or (s.recipient = auth.uid() and not s.recipient_hidden))
+     and exists (select 1 from public.friendships f
+                  where f.status = 'accepted'
+                    and ((f.user_a = s.sender and f.user_b = s.recipient) or (f.user_a = s.recipient and f.user_b = s.sender)))
+   order by s.created_at desc, s.id desc
+   limit 100;
+$$;
+
+-- You've opened it (and its latest comments).
+create or replace function public.share_mark_seen(p_share_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+  update public.scripture_shares set sender_seen = true where id = p_share_id and sender = auth.uid();
+  update public.scripture_shares set recipient_seen = true where id = p_share_id and recipient = auth.uid();
+end;
+$$;
+
+-- Hide a share from your own list. Once both people have hidden it, it (and its comments) is deleted.
+create or replace function public.share_hide(p_share_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+  update public.scripture_shares set sender_hidden = true where id = p_share_id and sender = auth.uid();
+  update public.scripture_shares set recipient_hidden = true where id = p_share_id and recipient = auth.uid();
+  delete from public.scripture_shares where id = p_share_id and sender_hidden and recipient_hidden;
+end;
+$$;
+
+-- The comments on a share (only for its two people, while they're friends), oldest first.
+create or replace function public.share_comments_list(p_share_id bigint)
+returns table (comment_id bigint, username text, body text, created_at timestamptz, mine boolean)
+language sql
+security definer
+stable
+set search_path = ''
+as $$
+  select c.id, p.username, c.body, c.created_at, c.user_id = auth.uid()
+    from public.share_comments c
+    join public.scripture_shares s on s.id = c.share_id
+    join public.profiles p on p.user_id = c.user_id
+   where auth.uid() is not null
+     and c.share_id = p_share_id
+     and (s.sender = auth.uid() or s.recipient = auth.uid())
+     and exists (select 1 from public.friendships f
+                  where f.status = 'accepted'
+                    and ((f.user_a = s.sender and f.user_b = s.recipient) or (f.user_a = s.recipient and f.user_b = s.sender)))
+   order by c.created_at, c.id;
+$$;
+
+-- Reply on a share. Returns: added | not_found | too_many
+create or replace function public.share_comment_add(p_share_id bigint, p_body text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'Not signed in';
+  end if;
+  if not exists (select 1 from public.scripture_shares s
+                  where s.id = p_share_id and (s.sender = v_me or s.recipient = v_me)
+                    and exists (select 1 from public.friendships f
+                                 where f.status = 'accepted'
+                                   and ((f.user_a = s.sender and f.user_b = s.recipient) or (f.user_a = s.recipient and f.user_b = s.sender)))) then
+    return 'not_found';
+  end if;
+  if (select count(*) from public.share_comments where user_id = v_me and created_at > now() - interval '1 day') >= 300 then
+    return 'too_many';
+  end if;
+  insert into public.share_comments (share_id, user_id, body) values (p_share_id, v_me, btrim(p_body));
+  -- A reply counts as new for the other person.
+  update public.scripture_shares set recipient_seen = false where id = p_share_id and sender = v_me;
+  update public.scripture_shares set sender_seen = false where id = p_share_id and recipient = v_me;
+  return 'added';
+end;
+$$;
+
+-- Delete one of your own comments.
+create or replace function public.share_comment_delete(p_comment_id bigint)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  delete from public.share_comments where id = p_comment_id and user_id = auth.uid();
+$$;
+
+revoke all on function public.share_send(text, text, text, integer, integer, text, text, text) from public, anon;
+revoke all on function public.shares_inbox()                    from public, anon;
+revoke all on function public.share_mark_seen(bigint)           from public, anon;
+revoke all on function public.share_hide(bigint)                from public, anon;
+revoke all on function public.share_comments_list(bigint)       from public, anon;
+revoke all on function public.share_comment_add(bigint, text)   from public, anon;
+revoke all on function public.share_comment_delete(bigint)      from public, anon;
+grant execute on function public.share_send(text, text, text, integer, integer, text, text, text) to authenticated;
+grant execute on function public.shares_inbox()                   to authenticated;
+grant execute on function public.share_mark_seen(bigint)          to authenticated;
+grant execute on function public.share_hide(bigint)               to authenticated;
+grant execute on function public.share_comments_list(bigint)      to authenticated;
+grant execute on function public.share_comment_add(bigint, text)  to authenticated;
+grant execute on function public.share_comment_delete(bigint)     to authenticated;

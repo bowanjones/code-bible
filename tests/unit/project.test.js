@@ -184,6 +184,39 @@ test('friends and shared notes: the browser has no direct access, and every func
   assert.match(sql, /create unique index if not exists friendships_pair_key/, 'one friendship per pair of people');
 });
 
+test('sharing scripture and notes: no direct access, every function checks who is asking and that you are friends', () => {
+  const sql = read('supabase/schema.sql');
+  for (const table of ['scripture_shares', 'share_comments']) {
+    assert.match(sql, new RegExp(`alter table public\\.${table} enable row level security`), `${table}: RLS must be on`);
+    assert.match(sql, new RegExp(`revoke all on public\\.${table} from anon, authenticated`), `${table}: no direct access`);
+    assert.ok(!new RegExp(`create policy[^;]*on public\\.${table}\\b`, 'i').test(sql), `${table}: policies would open the table to the browser`);
+    assert.ok(!new RegExp(`grant[^;]*on public\\.${table}\\b`, 'i').test(sql), `${table}: nobody may be granted direct access`);
+  }
+  const functions = {
+    share_send: 'text, text, text, integer, integer, text, text, text', shares_inbox: '', share_mark_seen: 'bigint',
+    share_hide: 'bigint', share_comments_list: 'bigint', share_comment_add: 'bigint, text', share_comment_delete: 'bigint'
+  };
+  for (const [name, args] of Object.entries(functions)) {
+    const fn = sqlFunction(sql, name);
+    assert.match(fn, /security definer/, `${name}: must be security definer`);
+    assert.match(fn, /set search_path = ''/, `${name}: must pin search_path`);
+    assert.match(fn, /auth\.uid\(\)/, `${name}: must check who is calling`);
+    assert.ok(!/\bp_user(_id)?\b|\bp_uid\b|p_sender|p_recipient/.test(fn), `${name}: the caller must never be able to say who they are`);
+    const sig = `public\\.${name}\\(${args}\\)`;
+    assert.match(sql, new RegExp(`revoke all on function ${sig}\\s+from public, anon`), `${name}: not callable when signed out`);
+    assert.match(sql, new RegExp(`grant execute on function ${sig}\\s+to authenticated`), `${name}: signed-in readers may call it`);
+    const returned = (fn.match(/returns table \(([^)]*)\)/) || [])[1];
+    if (returned) assert.ok(!/\b(user_id|sender|recipient|email|id)\b/.test(returned), `${name}: must never return account ids or emails (returns: ${returned})`);
+  }
+  // Only accepted friends can send, read, or comment.
+  ['share_send', 'shares_inbox', 'share_comments_list', 'share_comment_add'].forEach(name =>
+    assert.match(sqlFunction(sql, name), /f\.status = 'accepted'/, `${name}: only ACCEPTED friends`));
+  assert.match(sqlFunction(sql, 'share_send'), />= 200/, 'share_send: a daily cap');
+  assert.match(sqlFunction(sql, 'share_comment_add'), />= 300/, 'share_comment_add: a daily cap');
+  assert.match(sql, /scripture_shares_note check \(char_length\(note\) <= 1000\)/);
+  assert.match(sql, /share_comments_body check \(char_length\(btrim\(body\)\) between 1 and 1000\)/);
+});
+
 test('the browser code only ever uses a publishable key', () => {
   const cloud = read('js/cloud.js');
   assert.match(cloud, /CLOUD_KEY\s*=\s*'sb_publishable_[A-Za-z0-9_-]+'/);

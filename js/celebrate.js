@@ -190,12 +190,22 @@ const Celebrate = {
       <p class="celebrate-sub">Read ${escapeText(days)}.</p>
       ${v ? `<blockquote class="celebrate-verse">“${escapeText(v.text)}”<cite>${escapeText(v.ref)} KJV</cite></blockquote>` : ''}
       <div class="celebrate-actions">
-        <button type="button" class="secondary-btn" data-share>Share</button>
+        <button type="button" class="secondary-btn" data-share-card>Share</button>
         <button type="button" class="primary-btn" data-close>Keep reading</button>
       </div>`, {
       className: 'celebrate-book',
       share: `I just finished reading ${book} in Code Bible: ${s.chapters} chapters, ${s.verses.toLocaleString()} verses.`
     });
+    const card = document.querySelector('#celebrateOverlay [data-share-card]');
+    if (card) card.onclick = () => {
+      if (typeof ShareCard === 'undefined') { this.share(`I just finished reading ${book} in Code Bible.`); return; }
+      ShareCard.open({
+        eyebrow: `I finished ${book}`, text: v ? v.text : '', ref: v ? `${v.ref} KJV` : '',
+        note: `${s.chapters} chapter${s.chapters === 1 ? '' : 's'} \u00B7 ${s.verses.toLocaleString()} verses`,
+        shareText: `I just finished reading ${book} in Code Bible: ${s.chapters} chapters, ${s.verses.toLocaleString()} verses.`,
+        filename: `finished-${book}`
+      });
+    };
     this.effect(bibleDone || sectionDone ? 'fireworks' : 'month');
   },
 

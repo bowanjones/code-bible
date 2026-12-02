@@ -69,13 +69,13 @@ test.describe('look it up', () => {
     await expect(page.locator('#studyRef')).toHaveText('Genesis 1:3-4');
     await expect(page.locator('.study-quote')).toContainText('And God said, Let there be light');
     await expect(page.locator('.study-quote')).toContainText('And God saw the light');
-    await expect(page.locator('[data-link="biblehub"]')).toHaveAttribute('href', 'https://biblehub.com/genesis/1-3.htm');
-    await expect(page.locator('[data-link="blueletter"]')).toHaveAttribute('href', /Criteria=Genesis%201%3A3-4&t=KJV$/);
+    await expect(page.locator('[data-link="biblehub"]')).toHaveAttribute('href', 'https://biblehub.com/kjv/genesis/1.htm');
+    await expect(page.locator('[data-link="blueletter"]')).toHaveAttribute('href', 'https://www.blueletterbible.org/kjv/gen/1/3/');
     await expect(page.locator('[data-link="biblegateway"]')).toHaveAttribute('href', /search=Genesis%201%3A3-4&version=KJV$/);
     await page.click('#studyClose');
-    await page.evaluate(() => { Storage.state.bibleVersion = 'ESV'; });              // the reader's translation is used
-    await page.click('#noteFabLookup');
-    await expect(page.locator('[data-link="biblegateway"]')).toHaveAttribute('href', /version=ESV$/);
+    await page.evaluate(() => { Storage.state.bibleVersion = 'ESV'; });              // the translation actually shown is used
+    await page.click('#noteFabLookup');                                              // (only KJV is ready, so KJV)
+    await expect(page.locator('[data-link="biblegateway"]')).toHaveAttribute('href', /version=KJV$/);
   });
 
   test('the search box opens a Google search in a new tab', async ({ page }) => {
@@ -88,10 +88,11 @@ test.describe('look it up', () => {
     expect(await page.evaluate(() => window.__opened)).toEqual([]);
     await page.fill('#studySearchInput', 'who were the Nephilim?');
     await page.click('#studySearchBtn');
+    await page.locator('#studySearchInclude').uncheck();                                // or search anything on its own
     await page.fill('#studySearchInput', 'Melchizedek');
     await page.keyboard.press('Enter');
     expect(await page.evaluate(() => window.__opened)).toEqual([
-      ['https://www.google.com/search?q=who%20were%20the%20Nephilim%3F', '_blank', 'noopener,noreferrer'],
+      ['https://www.google.com/search?q=who%20were%20the%20Nephilim%3F%20Genesis%201', '_blank', 'noopener,noreferrer'],   // the chapter is added for you
       ['https://www.google.com/search?q=Melchizedek', '_blank', 'noopener,noreferrer']
     ]);
   });

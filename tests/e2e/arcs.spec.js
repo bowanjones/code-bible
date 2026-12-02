@@ -26,7 +26,8 @@ test('@smoke the Story carries on past Genesis 9: finishing Noah leads to Babel'
   await expect(page.locator('#storyReadBody .verse')).toHaveCount(verseCount('Genesis', 10));
   await page.click('#storyReadNextBtn');
   await expectView(page, 'view-arcade');                                       // the word search that follows
-  await expect(page.locator('.ws-cell')).toHaveCount(169);
+  await expect(page.locator('.ws-word')).toHaveCount(5);                       // five themed words
+  expect(await page.locator('.ws-cell').count()).toBeGreaterThanOrEqual(64);
 });
 
 // One test per book, so the browser tests can run books side by side (each worker takes
@@ -71,7 +72,7 @@ for (const entry of catalog) {
       } else {
         await expectView(page, 'view-arcade');
         await expect(page.locator('#arcadeMount > *').first(), `${b.id} draws something`).toBeAttached();
-        if (b.gameId === 'wordsearch') await expect(page.locator('.ws-cell'), `${b.id} grid`).toHaveCount(169);
+        if (b.gameId === 'wordsearch') await expect(page.locator('.ws-word'), `${b.id} words`).toHaveCount(5);
         if (b.gameId === 'unscramble') await expect(page.locator('.unscramble-bank'), `${b.id} letter bank`).toBeAttached();
         if (b.gameId === 'crossword') await expect(page.locator('.cw-clue'), `${b.id} clues`).toHaveCount(b.words);
       }

@@ -168,7 +168,11 @@
         </button>
         <button class="game-card" data-game="connectdots">
           <div class="gc-title">Connect the Dots</div>
-          <div class="gc-sub">Tap the dots in order to reveal the picture</div>
+          <div class="gc-sub">Tap or trace the dots in order to reveal the picture</div>
+        </button>
+        <button class="game-card" data-game="commandments">
+          <div class="gc-title">The Ten Commandments</div>
+          <div class="gc-sub">Write them on the tables of stone</div>
         </button>
       </div>
 
@@ -197,7 +201,7 @@
         </button>
         <button class="game-card" data-game="frogger">
           <div class="gc-title">Jordan Crossing</div>
-          <div class="gc-sub">Cross the Jordan safely</div>
+          <div class="gc-sub">Carry 12 stones to Gilgal</div>
         </button>
         <button class="game-card" data-game="pacman">
           <div class="gc-title">Manna Maze</div>
@@ -208,8 +212,32 @@
           <div class="gc-sub">Suit up in the full armor</div>
         </button>
         <button class="game-card" data-game="towerdefense">
-          <div class="gc-title">Jericho Defense</div>
-          <div class="gc-sub">Hold the march around Jericho</div>
+          <div class="gc-title">Jericho March</div>
+          <div class="gc-sub">March, blow the trumpets, then shout</div>
+        </button>
+        <button class="game-card" data-game="nehemiah">
+          <div class="gc-title">Nehemiah's Wall</div>
+          <div class="gc-sub">Build the wall and guard it</div>
+        </button>
+        <button class="game-card" data-game="swine">
+          <div class="gc-title">Down the Steep Place</div>
+          <div class="gc-sub">Jump the herd of swine to the sea</div>
+        </button>
+        <button class="game-card" data-game="stars">
+          <div class="gc-title">Count the Stars</div>
+          <div class="gc-sub">Number the stars with Abram</div>
+        </button>
+        <button class="game-card" data-game="noah">
+          <div class="gc-title">Noah's Ark</div>
+          <div class="gc-sub">Two by two, then send the dove</div>
+        </button>
+        <button class="game-card" data-game="jonah">
+          <div class="gc-title">Jonah</div>
+          <div class="gc-sub">The storm, the great fish, and Nineveh</div>
+        </button>
+        <button class="game-card" data-game="gideon">
+          <div class="gc-title">Gideon's 300</div>
+          <div class="gc-sub">Trumpets, pitchers and lamps</div>
         </button>
       </div>
     </div>
@@ -249,7 +277,7 @@
     <div class="settings-section">
       <label class="field-label">Bible Version</label>
       <div class="version-grid" id="versionGrid"></div>
-      <p class="hint">Select a Bible translation. Your choice is saved automatically.</p>
+      <p class="hint">Select a Bible translation. Your choice is saved automatically. More translations are coming soon.</p>
     </div>
 
     <div class="settings-section">
@@ -295,6 +323,8 @@
       </div>
       <div class="section-chips goal-preset-row" id="goalPresets" hidden></div>
       <p class="hint" id="goalHint"></p>
+      <p class="hint" style="margin:12px 0 6px;">Reminders for this goal</p>
+      <div class="section-chips goal-reminder-row" id="goalReminderChoice"></div>
       <div id="goalSettingsTracker"></div>
     </div>
 
@@ -334,6 +364,12 @@
       <p class="hint" id="splitSettingHint"></p>
     </div>
 
+    <div class="settings-section" id="helpSection">
+      <label class="field-label">Help</label>
+      <p class="hint" style="margin-top:0;">New here, or want a refresher? The tutorial helps you set up your version, name, goal and reminders, then shows you around.</p>
+      <button class="secondary-btn" id="replayTutorialBtn" type="button" style="width:auto; padding:10px 16px;">Replay the tutorial</button>
+    </div>
+
     <div class="settings-section" id="accountSection">
       <label class="field-label">Account &amp; your data</label>
       <div id="accountBody"></div>
@@ -359,6 +395,10 @@
 
   <div class="view" id="view-friends">
     <h2 class="serif">Friends</h2>
+    <div class="settings-section" id="sharedInboxSection" style="display:none;">
+      <label class="field-label">Shared with friends</label>
+      <div id="sharedInbox"></div>
+    </div>
     <div class="settings-section" id="linkedFriendsSection">
       <label class="field-label">Friends on Code Bible</label>
       <div id="linkedFriends"></div>
@@ -377,7 +417,11 @@
       <select id="shareVerseChapter" disabled><option value="">Chapter&hellip;</option></select>
     </div>
     <div id="shareVerseList" class="share-verse-list"></div>
-    <button class="secondary-btn" id="shareVerseBtn" style="width:auto; padding:10px 16px;" disabled>Share selected verses</button>
+    <div class="share-verse-actions">
+      <button class="secondary-btn" id="shareVerseBtn" style="width:auto; padding:10px 16px;" disabled>Share selected verses</button>
+      <button class="secondary-btn" id="shareVerseImageBtn" style="width:auto; padding:10px 16px;" disabled>Make it a picture</button>
+      <button class="secondary-btn" id="shareVerseFriendBtn" style="width:auto; padding:10px 16px;" disabled>Send to a friend</button>
+    </div>
     <p class="hint" id="shareVerseStatus"></p>
 
     <p class="section-heading">Your friends</p>
@@ -419,16 +463,6 @@
   </div>
 </div>
 
-<!-- Asked once, the first time Story mode is opened. -->
-<div class="modal-overlay" id="versionModal">
-  <div class="modal-card">
-    <p class="eyebrow" style="margin:0 0 4px;">Before we begin</p>
-    <h2 class="serif" style="margin:0 0 6px; font-size:20px;">Which Bible version would you like to use?</h2>
-    <p class="hint" style="margin:0 0 16px;">You can change this anytime in Settings.</p>
-    <div class="version-grid" id="versionModalGrid"></div>
-  </div>
-</div>
-
 <!-- Main navigation: a bar along the bottom on phones and tablets, a rail down the left on
      wide screens (see .bottom-nav in css/style.css). Icons are inline line drawings that take
      the text colour, so they match light and dark mode and look the same on every device. -->
@@ -464,12 +498,21 @@
 <script src="js/games/pacman.js"></script>
 <script src="js/games/galaga.js"></script>
 <script src="js/games/towerdefense.js"></script>
+<script src="js/games/nehemiah.js"></script>
+<script src="js/games/commandments.js"></script>
+<script src="js/games/noah.js"></script>
+<script src="js/games/jonah.js"></script>
+<script src="js/games/gideon.js"></script>
+<script src="js/games/swine.js"></script>
+<script src="js/games/stars.js"></script>
 <script src="js/bible.js"></script>
 <script src="js/chapterquiz.js"></script>
 <script src="js/noteformat.js"></script>
 <script src="js/studyhelp.js"></script>
 <script src="js/friends.js"></script>
+<script src="js/shares.js"></script>
 <script src="js/notes.js"></script>
+<script src="js/audio.js"></script>
 <script src="js/story-data.js"></script>
 <script src="js/story-catalog.js"></script>
 <script src="js/story.js"></script>
@@ -478,6 +521,9 @@
 <script src="js/offline.js"></script>
 <script src="js/reminders.js"></script>
 <script src="js/celebrate.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/sharecard.js"></script>
+<script src="js/tutorial.js"></script>
 <script src="js/plans.js"></script>
 <script src="js/book-info.js"></script>
 <script src="js/search.js"></script>

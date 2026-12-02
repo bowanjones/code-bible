@@ -56,6 +56,8 @@ const Storage = {
   save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(this.state)); }
     catch (e) { /* storage full or unavailable */ }
+    // Lets the app notice the moment a reading goal is met (app.js checkGoalMet).
+    if (typeof onStorageSaved === 'function') onStorageSaved();
   },
 
   // Settings > Start over: clear some parts (keys of RESET_PARTS), keeping everything else.

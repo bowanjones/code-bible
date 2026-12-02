@@ -9,6 +9,8 @@
 //
 // Sign-in always "emails" the code 123456.
 
+const SHARE_FNS = ['share_send', 'shares_inbox', 'share_mark_seen', 'share_hide', 'share_comments_list', 'share_comment_add', 'share_comment_delete'];
+
 class FakeSupabase {
   constructor() {
     this.users = {};                         // email -> uid
@@ -23,6 +25,9 @@ class FakeSupabase {
     this.planMembers = [];                   // { code, uid, done }                            - mirrors public.plan_members
     this.planComments = [];                  // { id, code, uid, day, body }                   - mirrors public.plan_comments
     this._planSeq = 0;
+    this.shares = [];                        // { id, sender, recipient, kind, book, chapter, verse, ref, passage, note, sender_seen, recipient_seen, sender_hidden, recipient_hidden, at } - mirrors public.scripture_shares
+    this.shareComments = [];                 // { id, share_id, uid, body, at }               - mirrors public.share_comments
+    this._shareSeq = 0;
     this.askCalls = [];                      // every request the app sent to the function
     this.askUsed = {};                       // uid -> questions asked today
     this.askLimit = 15;
@@ -125,6 +130,85 @@ class FakeSupabase {
     }
   }
 
+  // --- sharing scripture and notes with friends: the SAME rules as supabase/schema.sql, in JavaScript ---
+  _sharesRpc(op, uid) {
+    const a = op.args || {};
+    const ok = data => ({ data, error: null });
+    const fail = message => ({ data: null, error: { message } });
+    const name = u => (this.tables.profiles[u] && this.tables.profiles[u].username) || null;
+    const findUser = username => {
+      const wanted = String(username || '').trim().toLowerCase();
+      return Object.keys(this.tables.profiles).find(u => this.tables.profiles[u].username.toLowerCase() === wanted) || null;
+    };
+    const friends = (x, y) => this.friendships.some(f => f.status === 'accepted' && ((f.a === x && f.b === y) || (f.a === y && f.b === x)));
+    const visible = x => friends(x.sender, x.recipient);
+    const mineShare = id => this.shares.find(x => x.id === Number(id) && (x.sender === uid || x.recipient === uid) && visible(x));
+    switch (op.fn) {
+      case 'share_send': {
+        if (!name(uid)) return ok('need_username');
+        const other = findUser(a.p_username);
+        if (!other || other === uid) return ok('not_found');
+        if (!friends(uid, other)) return ok('not_friends');
+        if (this.shares.filter(x => x.sender === uid).length >= 200) return ok('too_many');
+        const passage = a.p_passage == null ? '' : String(a.p_passage), note = String(a.p_note || '').trim(), ref = String(a.p_ref || '').trim();
+        if (!['scripture', 'note'].includes(a.p_kind)) return fail('new row violates check constraint "scripture_shares_kind"');
+        if (!/^[A-Za-z0-9 ]{1,40}$/.test(String(a.p_book || '').trim())) return fail('new row violates check constraint "scripture_shares_book"');
+        if (!(a.p_chapter >= 1 && a.p_chapter <= 150)) return fail('new row violates check constraint "scripture_shares_chapter"');
+        if (!ref || ref.length > 80) return fail('new row violates check constraint "scripture_shares_ref"');
+        if (passage.length > 20000) return fail('new row violates check constraint "scripture_shares_passage"');
+        if (note.length > 1000) return fail('new row violates check constraint "scripture_shares_note"');
+        if (!passage.trim() && !note) return fail('new row violates check constraint "scripture_shares_something"');
+        this.shares.push({ id: ++this._shareSeq, sender: uid, recipient: other, kind: a.p_kind, book: String(a.p_book).trim(), chapter: a.p_chapter,
+          verse: a.p_verse == null ? null : a.p_verse, ref, passage, note, sender_seen: true, recipient_seen: false,
+          sender_hidden: false, recipient_hidden: false, at: this._stamp() });
+        return ok('sent');
+      }
+      case 'shares_inbox':
+        return ok(this.shares
+          .filter(x => ((x.sender === uid && !x.sender_hidden) || (x.recipient === uid && !x.recipient_hidden)) && visible(x))
+          .sort((x, y) => (y.at.localeCompare(x.at)) || y.id - x.id).slice(0, 100)
+          .map(x => ({ share_id: x.id, from_user: name(x.sender), to_user: name(x.recipient), mine: x.sender === uid, kind: x.kind,
+            book: x.book, chapter: x.chapter, verse: x.verse, ref: x.ref, passage: x.passage, note: x.note,
+            unread: x.sender === uid ? !x.sender_seen : !x.recipient_seen, created_at: x.at,
+            comment_count: this.shareComments.filter(c => c.share_id === x.id).length })));
+      case 'share_mark_seen': {
+        const x = this.shares.find(s => s.id === Number(a.p_share_id));
+        if (x && x.sender === uid) x.sender_seen = true;
+        if (x && x.recipient === uid) x.recipient_seen = true;
+        return ok(null);
+      }
+      case 'share_hide': {
+        const x = this.shares.find(s => s.id === Number(a.p_share_id));
+        if (x && x.sender === uid) x.sender_hidden = true;
+        if (x && x.recipient === uid) x.recipient_hidden = true;
+        if (x && x.sender_hidden && x.recipient_hidden) {
+          this.shares = this.shares.filter(s => s !== x);
+          this.shareComments = this.shareComments.filter(c => c.share_id !== x.id);
+        }
+        return ok(null);
+      }
+      case 'share_comments_list':
+        if (!mineShare(a.p_share_id)) return ok([]);
+        return ok(this.shareComments.filter(c => c.share_id === Number(a.p_share_id))
+          .map(c => ({ comment_id: c.id, username: name(c.uid), body: c.body, created_at: c.at, mine: c.uid === uid })));
+      case 'share_comment_add': {
+        const x = mineShare(a.p_share_id);
+        if (!x) return ok('not_found');
+        const body = String(a.p_body || '').trim();
+        if (!body || body.length > 1000) return fail('new row violates check constraint "share_comments_body"');
+        if (this.shareComments.filter(c => c.uid === uid).length >= 300) return ok('too_many');
+        this.shareComments.push({ id: ++this._shareSeq, share_id: x.id, uid, body, at: this._stamp() });
+        if (x.sender === uid) x.recipient_seen = false; else x.sender_seen = false;
+        return ok('added');
+      }
+      case 'share_comment_delete':
+        this.shareComments = this.shareComments.filter(c => !(c.id === Number(a.p_comment_id) && c.uid === uid));
+        return ok(null);
+      default:
+        return fail('function not found: ' + op.fn);
+    }
+  }
+
   // --- the shared reading-plan functions: the SAME rules as supabase/schema.sql, in JavaScript ---
   _plansRpc(op, uid) {
     const a = op.args || {};
@@ -214,11 +298,14 @@ class FakeSupabase {
       Object.keys(this.plans).forEach(c => { if (this.plans[c].owner === uid) delete this.plans[c]; });
       this.planMembers = this.planMembers.filter(m => m.uid !== uid && this.plans[m.code]);
       this.planComments = this.planComments.filter(c => c.uid !== uid && this.plans[c.code]);
+      this.shares = this.shares.filter(x => x.sender !== uid && x.recipient !== uid);
+      this.shareComments = this.shareComments.filter(c => c.uid !== uid && this.shares.some(x => x.id === c.share_id));
       Object.keys(this.users).forEach(e => { if (this.users[e] === uid) delete this.users[e]; });
       return { data: null, error: null };
     }
 
     if (op.kind === 'rpc' && op.fn.startsWith('plan_')) return this._plansRpc(op, uid);
+    if (op.kind === 'rpc' && SHARE_FNS.includes(op.fn)) return this._sharesRpc(op, uid);
     if (op.kind === 'rpc') return this._friendsRpc(op, uid);
 
     const table = this.tables[op.table], f = op.filters || {};

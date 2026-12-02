@@ -18,8 +18,26 @@ const StudyHelp = (() => {
 
   // ---------- pure helpers ----------
 
-  // "1 Samuel" -> "1_samuel" (the style Bible Hub's addresses use)
-  const slug = book => String(book).toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().replace(/\s+/g, '_');
+  // "1 Samuel" -> "1_samuel" (the style Bible Hub's addresses use). Song of Solomon is "songs" there.
+  const slug = book => {
+    const s = String(book).toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().replace(/\s+/g, '_');
+    return s === 'song_of_solomon' ? 'songs' : s;
+  };
+
+  // Blue Letter Bible's short book codes, in Bible order (blueletterbible.org/kjv/gen/1/3/).
+  const BLB_CODES = ['gen', 'exo', 'lev', 'num', 'deu', 'jos', 'jdg', 'rth', '1sa', '2sa', '1ki', '2ki', '1ch', '2ch',
+    'ezr', 'neh', 'est', 'job', 'psa', 'pro', 'ecc', 'sng', 'isa', 'jer', 'lam', 'eze', 'dan', 'hos', 'joe', 'amo',
+    'oba', 'jon', 'mic', 'nah', 'hab', 'zep', 'hag', 'zec', 'mal', 'mat', 'mar', 'luk', 'jhn', 'act', 'rom', '1co',
+    '2co', 'gal', 'eph', 'phl', 'col', '1th', '2th', '1ti', '2ti', 'tit', 'phm', 'heb', 'jas', '1pe', '2pe', '1jo',
+    '2jo', '3jo', 'jde', 'rev'];
+  const BLB_NAMES = ['Genesis', 'Exodus', 'Leviticus', 'Numbers', 'Deuteronomy', 'Joshua', 'Judges', 'Ruth', '1 Samuel',
+    '2 Samuel', '1 Kings', '2 Kings', '1 Chronicles', '2 Chronicles', 'Ezra', 'Nehemiah', 'Esther', 'Job', 'Psalms',
+    'Proverbs', 'Ecclesiastes', 'Song of Solomon', 'Isaiah', 'Jeremiah', 'Lamentations', 'Ezekiel', 'Daniel', 'Hosea',
+    'Joel', 'Amos', 'Obadiah', 'Jonah', 'Micah', 'Nahum', 'Habakkuk', 'Zephaniah', 'Haggai', 'Zechariah', 'Malachi',
+    'Matthew', 'Mark', 'Luke', 'John', 'Acts', 'Romans', '1 Corinthians', '2 Corinthians', 'Galatians', 'Ephesians',
+    'Philippians', 'Colossians', '1 Thessalonians', '2 Thessalonians', '1 Timothy', '2 Timothy', 'Titus', 'Philemon',
+    'Hebrews', 'James', '1 Peter', '2 Peter', '1 John', '2 John', '3 John', 'Jude', 'Revelation'];
+  const blbCode = book => BLB_CODES[BLB_NAMES.indexOf(book)] || null;
 
   function cleanVerses(verses) {
     return Array.from(new Set((verses || []).filter(Number.isInteger))).sort((a, b) => a - b);
@@ -39,18 +57,39 @@ const StudyHelp = (() => {
 
   const searchUrl = query => 'https://www.google.com/search?q=' + enc(String(query).trim());
 
+  // What the search box searches for: the reader's words plus the passage ("what does
+  // firmament mean" -> "what does firmament mean Genesis 1:6"), unless they turned that off
+  // or already typed a reference of their own ("Romans 8", "1 John 4:8").
+  function searchQuery(text, ctx, includeRef) {
+    const q = String(text || '').trim();
+    if (!q || !includeRef || !ctx) return q;
+    const books = typeof BOOKS !== 'undefined' ? BOOKS.map(b => b[0]) : [ctx.book];
+    const ownRef = books.some(name => new RegExp('\\b' + name.replace(/ /g, '\\s*') + '\\s+\\d', 'i').test(q));
+    return ownRef ? q : `${q} ${refLabel(ctx.book, ctx.chapter, ctx.verses)}`;
+  }
+
   // ctx: { book, chapter, verses: [numbers], version }
   function links(ctx) {
     const ref = refLabel(ctx.book, ctx.chapter, ctx.verses);
     const verses = cleanVerses(ctx.verses);
     const version = ctx.version || 'KJV';
-    const hub = verses.length
+    // Bible Hub has a page per verse (every translation side by side), so one verse opens
+    // that page; several verses open the whole chapter in KJV, so all of them are there.
+    const hub = verses.length === 1
       ? `https://biblehub.com/${slug(ctx.book)}/${ctx.chapter}-${verses[0]}.htm`
-      : `https://biblehub.com/${slug(ctx.book)}/${ctx.chapter}.htm`;
+      : verses.length > 1
+        ? `https://biblehub.com/kjv/${slug(ctx.book)}/${ctx.chapter}.htm`
+        : `https://biblehub.com/${slug(ctx.book)}/${ctx.chapter}.htm`;
+    // Blue Letter Bible's search can't show a range or a list of verses, so open the chapter
+    // itself at the first selected verse (every verse is on that page, with the word tools).
+    const code = blbCode(ctx.book);
+    const blb = code
+      ? `https://www.blueletterbible.org/${/^[a-z0-9]{2,8}$/i.test(version) ? version.toLowerCase() : 'kjv'}/${code}/${ctx.chapter}/${verses[0] || 1}/`
+      : `https://www.blueletterbible.org/search/search.cfm?Criteria=${enc(ref)}&t=${enc(version)}`;
     return [
       { id: 'google', label: 'Google it', hint: `\u201c${ref} meaning and context\u201d`, url: searchUrl(`${ref} meaning and context`) },
-      { id: 'biblehub', label: 'Bible Hub', hint: 'Original-language words, parallel versions, commentaries', url: hub },
-      { id: 'blueletter', label: 'Blue Letter Bible', hint: 'Word studies and lexicons', url: `https://www.blueletterbible.org/search/search.cfm?Criteria=${enc(ref)}&t=${enc(version)}` },
+      { id: 'biblehub', label: 'Bible Hub', hint: verses.length > 1 ? 'The whole chapter, with commentaries' : 'Original-language words, parallel versions, commentaries', url: hub },
+      { id: 'blueletter', label: 'Blue Letter Bible', hint: verses.length > 1 ? 'The whole chapter, with word studies and lexicons' : 'Word studies and lexicons', url: blb },
       { id: 'biblegateway', label: 'Bible Gateway', hint: 'Read it in other translations', url: `https://www.biblegateway.com/passage/?search=${enc(ref)}&version=${enc(version)}` },
       { id: 'wikipedia', label: 'Wikipedia', hint: 'Background on the book, people and places', url: `https://en.wikipedia.org/w/index.php?search=${enc(ctx.book + ' Bible')}` },
       { id: 'videos', label: 'Videos', hint: 'Video explanations', url: `https://www.youtube.com/results?search_query=${enc(ref + ' explained')}` }
@@ -127,15 +166,16 @@ const StudyHelp = (() => {
         ${links(ctx).map(l => `<a class="study-link" data-link="${l.id}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(l.label)}</strong><span>${esc(l.hint)}</span></a>`).join('')}
       </div>
       <div class="study-search">
-        <input type="text" id="studySearchInput" placeholder="Search the web&hellip;" maxlength="200" autocomplete="off">
+        <input type="text" id="studySearchInput" placeholder="Search anything&hellip;" maxlength="200" autocomplete="off">
         <button type="button" class="secondary-btn" id="studySearchBtn">Search Google</button>
       </div>
+      <label class="study-search-include"><input type="checkbox" id="studySearchInclude" checked> Include ${esc(ref)} in my search</label>
 
       ${askOn ? `<h3 class="study-h">Ask a question</h3><div id="studyAskBox"></div>` : ''}`;
 
     const input = el('studySearchInput');
     const search = () => {
-      const q = input.value.trim();
+      const q = searchQuery(input.value, state.ctx, el('studySearchInclude').checked);
       if (!q) return;
       window.open(searchUrl(q), '_blank', 'noopener,noreferrer');
     };
@@ -217,7 +257,7 @@ const StudyHelp = (() => {
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) close(); });
   }
 
-  return { slug, refLabel, searchUrl, links, chips, passageText, buildAskPayload, MAX_QUESTION, MAX_PASSAGE, open, close, isOpen, init };
+  return { slug, refLabel, searchUrl, searchQuery, links, chips, passageText, buildAskPayload, MAX_QUESTION, MAX_PASSAGE, open, close, isOpen, init };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { StudyHelp };

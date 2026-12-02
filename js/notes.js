@@ -50,11 +50,13 @@ const VerseNotes = {
           return `<span class="verse${noted}" data-verse="${v.verse}">${icon}<span class="verse-number">${v.verse}</span>${safe} </span>`;
         }).join('');
         container.innerHTML = `
+          <div class="listen-bar"></div>
           <div class="bible-text" id="bibleTextVerses">${versesHtml}</div>
           <p class="hint" id="bibleSourceHint">Source: ${data.copyright}. Tap a verse to select it, tap more to extend the selection, then tap + to attach a note to it, or &ldquo;Add to notes&rdquo; to quote it in your chapter notes. <button type="button" class="link-btn" id="studyHelpOpen">Study help &rsaquo;</button></p>
           <div class="note-fab-bar" id="noteFabBar" style="display:none;">
             <span class="note-fab-label" id="noteFabLabel"></span>
             <span class="note-fab-actions">
+              <button class="note-fab-quote" id="noteFabShare" type="button" title="Share the selected verses as a picture">Share</button>
               <button class="note-fab-quote" id="noteFabLookup" type="button" title="Look up the selected verses, or ask a question">Look up</button>
               <button class="note-fab-quote" id="noteFabQuote" type="button" title="Quote the selected verses in your chapter notes">Add to notes</button>
               <button class="note-fab" id="noteFabBtn" type="button" title="Attach a note to the selected verses">+</button>
@@ -69,6 +71,7 @@ const VerseNotes = {
             </div>
           </div>`;
         this.bindVerses(container);
+        if (typeof ReadAloud !== 'undefined') ReadAloud.mount(container, book);
         const focus = typeof takeVerseFocus === 'function' ? takeVerseFocus(book, chapter) : null;
         const target = focus && container.querySelector(`.verse[data-verse="${focus}"]`);
         if (target) {
@@ -108,6 +111,16 @@ const VerseNotes = {
     if (fabBtn) fabBtn.onclick = () => this.openComposer(container);
     const helpBtn = container.querySelector('#studyHelpOpen');
     if (helpBtn) helpBtn.onclick = () => StudyHelp.open(this.studyContext(), helpBtn);
+    const shareBtn = container.querySelector('#noteFabShare');
+    if (shareBtn) shareBtn.onclick = () => {
+      const ctx = this.studyContext();
+      const verses = (ctx.verses || []).slice().sort((a, b) => a - b);
+      const text = verses.map(v => (ctx.texts || {})[v] || '').join(' ').replace(/\s+/g, ' ').trim();
+      if (!text || typeof ShareCard === 'undefined') return;
+      const ref = `${StudyHelp.refLabel(ctx.book, ctx.chapter, verses)} ${ctx.version || 'KJV'}`;
+      ShareCard.open({ text, ref, filename: StudyHelp.refLabel(ctx.book, ctx.chapter, verses),
+        friendItem: { kind: 'scripture', book: ctx.book, chapter: ctx.chapter, verse: verses[0], ref, passage: text } });
+    };
     const lookupBtn = container.querySelector('#noteFabLookup');
     if (lookupBtn) lookupBtn.onclick = () => StudyHelp.open(this.studyContext(), lookupBtn);
     const quoteBtn = container.querySelector('#noteFabQuote');
@@ -168,10 +181,11 @@ const VerseNotes = {
     const label = container.querySelector('#noteFabLabel');
     if (!bar) return;
     const n = this.selection.size;
-    if (n === 0) { bar.style.display = 'none'; this.closeComposer(container); return; }
+    if (n === 0) { bar.style.display = 'none'; this.closeComposer(container); reserveBottomSpace(); return; }
     bar.style.display = 'flex';
     const list = Array.from(this.selection).sort((a, b) => a - b);
     label.textContent = n === 1 ? `Verse ${list[0]} selected` : `Verses ${list.join(', ')} selected`;
+    reserveBottomSpace();
   },
 
   openComposer(container) {
@@ -182,11 +196,13 @@ const VerseNotes = {
     const ta = container.querySelector('#noteComposerText');
     ta.value = '';
     ta.focus();
+    reserveBottomSpace();
   },
 
   closeComposer(container) {
     const composer = container.querySelector('#noteComposer');
     if (composer) composer.style.display = 'none';
+    reserveBottomSpace();
   },
 
   saveComposer(container) {
@@ -256,7 +272,7 @@ const VerseNotes = {
     const verses = Array.from(this.selection).sort((a, b) => a - b);
     return {
       book: this.currentBook, chapter: this.currentChapter, verses,
-      texts: this.currentTexts, version: (Storage.state && Storage.state.bibleVersion) || 'KJV'
+      texts: this.currentTexts, version: Bible.activeVersion()
     };
   },
 
@@ -295,8 +311,12 @@ const VerseNotes = {
             <button type="button" data-nf="pagebreak" title="Page break (starts a new page when printed)">Page break</button>
             <button type="button" data-nf="date" title="Insert today&rsquo;s date">Date</button>
             <span class="nf-spacer"></span>
+            <span class="nf-size" role="group" aria-label="Text size">
+              <button type="button" data-nf="smaller" title="Smaller text" aria-label="Smaller text"><span style="font-size:11px">A</span></button>
+              <button type="button" data-nf="bigger" title="Bigger text" aria-label="Bigger text"><span style="font-size:16px">A</span></button>
+            </span>
             <button type="button" data-nf="preview" aria-pressed="false" title="See how your notes will look">Preview</button>
-            <button type="button" data-nf="print" title="Print or save as PDF">Print</button>
+            <button type="button" data-nf="print" title="Save as PDF, share or print">PDF &amp; share</button>
           </div>
           <textarea id="notesArea" data-key="${k}" placeholder="Take notes here. Select verses in the Scripture and press &ldquo;Add to notes&rdquo; to quote them where your cursor is.">${Bible.escapeHtml(Storage.state.notes[k] || '')}</textarea>
           <div class="nf-preview" id="notesPreview" style="display:none;"></div>
@@ -385,7 +405,11 @@ const VerseNotes = {
           return;
         }
         if (what === 'print') {
-          if (typeof printNotes === 'function') printNotes(`${book} ${chapter}`, ta.value);
+          if (typeof exportNotes === 'function') exportNotes(`${book} ${chapter}`, ta.value);
+          return;
+        }
+        if (what === 'smaller' || what === 'bigger') {
+          if (typeof stepTextSize === 'function') stepTextSize(what === 'bigger' ? 1 : -1);
           return;
         }
         if (what === 'date') { apply(NoteFormat.today(), 'inline'); return; }
