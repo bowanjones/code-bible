@@ -435,3 +435,36 @@ test('The Ten Commandments: place them by tapping and dragging, then the quiz', 
   await expect(page.locator('.pk-end')).toContainText('8 / 8', { timeout: 10_000 });
   expect(await page.evaluate(() => Storage.getHighScore('commandments'))).toBeGreaterThan(800);
 });
+
+test("Noah's Ark: tap pairs into the ark, then fly the dove to the olive leaf and home", async ({ page }) => {
+  await openGame(page, 'noah');
+  const box = await page.locator('.arcade-canvas').boundingBox();
+  const k = box.width / 360;
+  const tapAnimal = async id => {
+    const a = await st(page, 'const an = s.animals.find(x => x.id === ' + id + '); return { x: an.x, y: an.y };');
+    await page.mouse.click(box.x + a.x * k, box.y + a.y * k);
+  };
+  const groups = await st(page, 'const g = {}; s.animals.forEach(an => (g[an.k] = g[an.k] || []).push(an.id)); return Object.values(g);');
+  // A mismatch first, then the first pair by tapping.
+  await tapAnimal(groups[0][0]);
+  await tapAnimal(groups[1][0]);
+  expect(await st(page, 'return s.mistakes')).toBe(1);
+  await tapAnimal(groups[0][0]);
+  await tapAnimal(groups[0][1]);
+  await expect(page.locator('.arcade-banner')).toContainText('into the ark');
+  // The rest straight through the rules.
+  await page.evaluate(g => { const s = currentGame.instance._state(); g.slice(1).forEach(([a, b]) => { NoahLogic.pick(s, a); NoahLogic.pick(s, b); }); }, groups);
+  await page.waitForFunction(() => currentGame.instance._state().phase === 'dove', null, { timeout: 20_000 });
+  // Drag the dove to the tree once it is up, then home to the window.
+  await page.waitForFunction(() => NoahLogic.treeUp(currentGame.instance._state()) > 0.4, null, { timeout: 20_000 });
+  const C = await page.evaluate(() => NoahLogic.CFG);
+  await page.mouse.move(box.x + 100 * k, box.y + 200 * k); await page.mouse.down();
+  await page.mouse.move(box.x + C.tree.x * k, box.y + (C.tree.y - 12) * k, { steps: 5 });
+  await page.waitForFunction(() => currentGame.instance._state().leaf, null, { timeout: 10_000 });
+  await page.mouse.move(box.x + (C.ark2.x + 6) * k, box.y + (C.ark2.y - 44) * k, { steps: 5 });
+  await page.waitForFunction(() => currentGame.instance._state().over, null, { timeout: 10_000 });
+  await page.mouse.up();
+  await expect(page.locator('.arcade-over')).toContainText('olive leaf', { timeout: 10_000 });
+  await expect(page.locator('.arcade-over')).toContainText('Genesis 9:13');
+  expect(await page.evaluate(() => Storage.getHighScore('noah'))).toBeGreaterThan(800);
+});
