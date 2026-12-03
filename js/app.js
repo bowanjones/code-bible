@@ -934,6 +934,7 @@ function renderHub() {
 }
 
 function renderGameCards() {
+  if (typeof JourneyUI !== 'undefined') JourneyUI.renderRow($('hubJourneys'));
   document.querySelectorAll('.game-card[data-game]').forEach(card => {
     const id = card.dataset.game;
     const game = GameRegistry.get(id);
@@ -1109,7 +1110,8 @@ function openArcadeGame(gameId, opts) {
 
   unmountCurrentGame();
   activeStoryBeat = opts.beat || null;
-  arcadeReturn = { tab: opts.returnTab || 'hub', beat: opts.beat || null };
+  arcadeReturn = { tab: opts.returnTab || 'hub', beat: opts.beat || null, journey: opts.journey || null };
+  if (!opts.journey && typeof JourneyUI !== 'undefined') JourneyUI.leaving();   // a game played on its own never moves a journey on
   setActiveNav(arcadeReturn.tab === 'story' ? 'story' : 'hub');
 
   $('arcadeTitle').textContent = game.title || gameId;
@@ -1128,6 +1130,11 @@ function openArcadeGame(gameId, opts) {
     bar.style.display = '';
     bar.innerHTML = beatBarHtml(opts.beat, done);
     bindBeatBar(bar, opts.beat, done, leaveArcade);
+  } else if (opts.journey && typeof JourneyUI !== 'undefined') {
+    // A Journey's chapter: winning moves the journey on (journeys.js), and Back returns to the journey.
+    bar.style.display = '';
+    bar.innerHTML = JourneyUI.barHtml(opts.journey);
+    JourneyUI.bindBar(bar, opts.journey);
   } else {
     bar.style.display = 'none';
     bar.innerHTML = '';
@@ -1168,7 +1175,8 @@ function bindBeatBar(bar, beat, done, back) {
 }
 
 function leaveArcade() {
-  const { tab, beat } = arcadeReturn;
+  const { tab, beat, journey } = arcadeReturn;
+  if (journey && typeof JourneyUI !== 'undefined') { unmountCurrentGame(); JourneyUI.open(journey.id); return; }
   unmountCurrentGame();
   activeStoryBeat = null;
   if (tab === 'story') {
@@ -1769,6 +1777,7 @@ function init() {
   $('closeDevotionalModal').onclick = closeDevotionalModal;
   $('devotionalModal').onclick = e => { if (e.target === $('devotionalModal')) closeDevotionalModal(); };
   $('backFromArcade').onclick = leaveArcade;
+  $('backFromJourney').onclick = () => { nav.hubTab = 'games'; showTab('hub'); };
 
   // Settings
   $('backFromSettings').onclick = () => showTab(nav.prevTab || 'story');

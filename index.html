@@ -120,6 +120,7 @@
     <div id="hubPlans" style="display:none;"></div>
 
     <div id="hubGames">
+      <div id="hubJourneys"></div>
       <p class="section-heading">Chapter games</p>
       <div class="games-grid">
         <button class="game-card" data-game="matching">
@@ -274,6 +275,12 @@
       </div>
       <div id="notesList"></div>
     </div>
+  </div>
+
+  <!-- A Journey: its chapters in order, progress, and Begin / Continue / Start over (js/journeys.js). -->
+  <div class="view" id="view-journey">
+    <button class="back-btn" id="backFromJourney">&larr; Games</button>
+    <div id="journeyBody"></div>
   </div>
 
   <div class="view" id="view-arcade">
@@ -542,6 +549,7 @@
 <script src="js/book-info.js"></script>
 <script src="js/search.js"></script>
 <script src="js/crossrefs.js"></script>
+<script src="js/journeys.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

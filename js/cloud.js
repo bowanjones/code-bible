@@ -67,6 +67,7 @@ function newerOf(a, b, field) {
 //   verse notes ......................... union by id, newest edit wins per id
 //   devotionals ......................... newest edit wins per story stop
 //   high scores ......................... highest wins
+//   journeys ............................ per journey, newest edit wins
 //   friends ............................. union by id
 //   streak .............................. whichever side read most recently
 //   check-in days ........................ union (so a streak built on two devices adds up)
@@ -109,6 +110,9 @@ function mergeStates(local, cloud) {
   });
 
   out.gameData = Object.assign({}, cloud.gameData, local.gameData);
+
+  // Journeys (journeys.js): per journey, the newer edit wins, so a restart isn't undone.
+  out.journeys = typeof JourneyLogic !== 'undefined' ? JourneyLogic.merge(local.journeys, cloud.journeys) : Object.assign({}, cloud.journeys, local.journeys);
 
   out.highScores = {};
   new Set([...Object.keys(cloud.highScores || {}), ...Object.keys(local.highScores || {})]).forEach(k => {

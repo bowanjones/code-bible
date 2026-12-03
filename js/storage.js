@@ -11,12 +11,12 @@ const RESET_PARTS = {
   reading: { label: 'Chapters I\u2019ve read', fields: ['progress', 'readOn', 'booksFinished'], empty: () => ({ progress: {}, readOn: {}, booksFinished: {} }) },
   story: { label: 'Story progress', fields: ['storyProgress'], empty: () => ({ storyProgress: { completedBeats: {} } }) },
   notes: { label: 'Notes and devotionals', fields: ['notes', 'verseNotes', 'devotionals'], empty: () => ({ notes: {}, verseNotes: {}, devotionals: {} }) },
-  games: { label: 'Game high scores', fields: ['highScores'], empty: () => ({ highScores: {} }) }
+  games: { label: 'Game high scores and journeys', fields: ['highScores', 'journeys'], empty: () => ({ highScores: {}, journeys: {} }) }
 };
 
 const Storage = {
   state: {
-    progress: {}, notes: {}, verseNotes: {}, devotionals: {}, gameData: {}, highScores: {}, friends: [], lastReadDate: null, streak: 0,
+    progress: {}, notes: {}, verseNotes: {}, devotionals: {}, gameData: {}, highScores: {}, journeys: {}, friends: [], lastReadDate: null, streak: 0,
     theme: 'light', textSize: 'medium', bibleVersion: 'KJV', versionChosen: false, splitView: false,
     storyProgress: { completedBeats: {} },
     // Story options (see StoryEngine): reading order, and which games appear in the Story.
