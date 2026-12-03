@@ -295,6 +295,7 @@ GameRegistry.register({
     function showEnd() {
       const total = L.total(state);
       const isNewBest = ArcadeUtil.saveScore('runner', total);
+      ArcadeUtil.report('runner', state.won ? 'won' : 'lost');
       if (isNewBest) best = total;
       const got = L.ACHIEVEMENTS.filter(a => state.got[a.id]).map(a => a.name);
       overlay = ArcadeUtil.showResult(stage, {

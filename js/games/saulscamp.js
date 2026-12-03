@@ -292,6 +292,7 @@ GameRegistry.register({
 
     function showEnd(won) {
       const isNewBest = ArcadeUtil.saveScore('saulscamp', total);
+      ArcadeUtil.report('saulscamp', won ? 'won' : 'lost');
       if (isNewBest) best = total;
       overlay = ArcadeUtil.showResult(stage, {
         game: "Saul's Camp", score: total, isNewBest, best,

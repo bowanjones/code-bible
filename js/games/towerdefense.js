@@ -327,6 +327,7 @@ GameRegistry.register({
     function showEnd() {
       const s = state, acc = Math.round(L.accuracy(s) * 100);
       const isNewBest = ArcadeUtil.saveScore('towerdefense', s.score);
+      ArcadeUtil.report('towerdefense', s.won ? 'won' : 'lost');
       if (isNewBest) best = s.score;
       overlay = ArcadeUtil.showResult(stage, {
         game: 'Jericho March', score: s.score, isNewBest, best,

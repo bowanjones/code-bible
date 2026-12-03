@@ -286,6 +286,7 @@ GameRegistry.register({
 
     function showEnd() {
       const isNewBest = ArcadeUtil.saveScore('pacman', state.score);
+      ArcadeUtil.report('pacman', 'lost');
       if (isNewBest) best = state.score;
       const days = state.day - 1;
       overlay = ArcadeUtil.showResult(stage, {
@@ -481,6 +482,7 @@ GameRegistry.register({
       if (ev.includes('sent-home')) pops.push({ text: '+' + 100 * Math.pow(2, state.combo), x: px, y: py, life: 1 });
       if (ev.includes('quail-appears')) ArcadeUtil.toast(stage, 'Quail in the evening! (Exodus 16:13)');
       if (ev.includes('day-done')) ArcadeUtil.toast(stage, 'Day ' + state.day + ' gathered!');
+      if (ev.includes('day')) ArcadeUtil.report('pacman', 'won');             // a whole day's manna gathered (a Journey moves on)
       if (ev.includes('day')) ArcadeUtil.toast(stage, ev.includes('sabbath') ? 'The Sabbath: rest! +250 (Exodus 16:26)' : state.day % 7 === 6 ? 'Day 6: gather twice as much!' : 'Day ' + state.day, 2200);
       if (ev.includes('bitten') && navigator.vibrate) { try { navigator.vibrate(80); } catch (e) { /* not supported */ } }
       updateHud();

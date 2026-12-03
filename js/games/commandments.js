@@ -232,6 +232,7 @@ GameRegistry.register({
       });
       root.appendChild(card);
       best = Math.max(best, s.score);
+      ArcadeUtil.report('commandments', 'won');
     }
 
     function onKey(e) {

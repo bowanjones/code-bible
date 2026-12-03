@@ -331,6 +331,7 @@ GameRegistry.register({
 
     function showEnd() {
       const isNewBest = ArcadeUtil.saveScore('frogger', state.score);
+      ArcadeUtil.report('frogger', state.won ? 'won' : 'lost');
       if (isNewBest) best = state.score;
       overlay = ArcadeUtil.showResult(stage, {
         game: 'Jordan Crossing', score: state.score, isNewBest, best,
