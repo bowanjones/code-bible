@@ -222,3 +222,17 @@ test('running out of stones ends the game', () => {
   assert.equal(s.over, true);
   assert.equal(s.cause, 'stones');
 });
+
+test('two ladders in Bible order: the lion, the bear and Goliath; then, years later, the giants of Gath', () => {
+  assert.equal(L.LADDERS.slingshot.stages.map(i => L.STAGES[i].id).join(), 'lion,bear,goliath');
+  assert.equal(L.LADDERS.giants.stages.map(i => L.STAGES[i].id).join(), 'ishbi,saph,lahmi,sixfinger');
+  assert.ok(GameRegistry.get('giants') && !GameRegistry.get('giants').stub);
+  const store = { d: {}, getItem(k) { return this.d[k] || null; }, setItem(k, v) { this.d[k] = v; } };
+  let g = L.loadLadder(store, 'giants');
+  assert.ok(L.isOpen(g, 3, 'giants') && !L.isOpen(g, 4, 'giants'));
+  assert.ok(!L.isOpen(g, 0, 'giants'), 'the lion is not on the giants ladder');
+  L.clearStage(g, 3, store, 'giants');
+  g = L.loadLadder(store, 'giants');
+  assert.ok(L.isOpen(g, 4, 'giants'));
+  assert.equal(L.loadLadder(store, 'slingshot').cleared, 0, 'each ladder remembers its own progress');
+});

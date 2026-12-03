@@ -1,5 +1,9 @@
 // slingshot.js
-// "David's Slingshot": a ladder of foes, from the sheepfold to the giants of Gath.
+// "David's Slingshot" and "The Giants of Gath": two ladders of foes, in Bible order.
+// David's Slingshot is the young shepherd: the lion, the bear and Goliath (1 Samuel 17). The Giants
+// of Gath come years later, after Saul's Camp, when David is king (2 Samuel 21:15-22); they are a
+// game of their own with their own ladder, so the David journey can put them in the right place,
+// and the end of David's Slingshot points the way to them.
 // “Thy servant kept his father’s sheep, and there came a lion, and a bear, and took a lamb out of
 // the flock” (1 Samuel 17:34). Then Goliath (1 Samuel 17), and later the four giants “born to the
 // giant in Gath” who “fell by the hand of David, and by the hand of his servants” (2 Samuel 21:22).
@@ -263,28 +267,35 @@ const SlingshotLogic = (() => {
   // How close the foe is, 0 (just started) to 1 (upon the slinger).
   function danger(s) { return Math.max(0, Math.min(1, (s.startGx - s.gx) / (s.startGx - CFG.loseX))); }
 
-  // ---- the foe ladder: which stages are open (remembered between visits) ----
-  const KEY = 'cb-slingshot-foes';
-  function loadLadder(store) {
-    try { const v = JSON.parse((store || localStorage).getItem(KEY) || 'null'); if (v && typeof v.cleared === 'number') return v; } catch (e) { /* fresh */ }
+  // ---- the two foe ladders: which stages are open (remembered between visits) ----
+  const LADDERS = {
+    slingshot: { key: 'cb-slingshot-foes', stages: [0, 1, 2] },          // 1 Samuel 17
+    giants: { key: 'cb-giants-foes', stages: [3, 4, 5, 6] }               // 2 Samuel 21
+  };
+  function loadLadder(store, which) {
+    const L = LADDERS[which || 'slingshot'];
+    try { const v = JSON.parse((store || localStorage).getItem(L.key) || 'null'); if (v && typeof v.cleared === 'number') return v; } catch (e) { /* fresh */ }
     return { cleared: 0 };
   }
-  function clearStage(ladder, stage, store) {
-    ladder.cleared = Math.max(ladder.cleared, stage + 1);
-    try { (store || localStorage).setItem(KEY, JSON.stringify(ladder)); } catch (e) { /* storage blocked */ }
+  function clearStage(ladder, stage, store, which) {
+    const L = LADDERS[which || 'slingshot'], pos = L.stages.indexOf(stage);
+    ladder.cleared = Math.max(ladder.cleared, pos + 1);
+    try { (store || localStorage).setItem(L.key, JSON.stringify(ladder)); } catch (e) { /* storage blocked */ }
     return ladder;
   }
-  const isOpen = (ladder, stage) => stage <= Math.min(ladder.cleared, STAGES.length - 1);
+  const isOpen = (ladder, stage, which) => { const L = LADDERS[which || 'slingshot'], pos = L.stages.indexOf(stage); return pos >= 0 && pos <= Math.min(ladder.cleared, L.stages.length - 1); };
 
-  return { CFG, STAGES, newState, newRound, nextRound, launch, step, body, preview, canGrab, pullVelocity, danger, speed, loadLadder, clearStage, isOpen };
+  return { CFG, STAGES, LADDERS, newState, newRound, nextRound, launch, step, body, preview, canGrab, pullVelocity, danger, speed, loadLadder, clearStage, isOpen };
 })();
 
-GameRegistry.register({
-  id: 'slingshot',
-  title: "David's Slingshot",
-  sub: 'The lion, the bear, Goliath, and the giants of Gath',
-  mount(container) {
+// One game body for both ladders. `which` is 'slingshot' or 'giants'; opts.journey is set when a
+// Journey launched it (then the journey, not this game, decides what comes next).
+function mountSlingshot(container, which, opts) {
+    opts = opts || {};
     const L = SlingshotLogic, C = L.CFG;
+    const LAD = L.LADDERS[which], FOES = LAD.stages;
+    const title = which === 'giants' ? 'The Giants of Gath' : "David's Slingshot";
+    const pos = st => FOES.indexOf(st);
 
     const hint = document.createElement('p');
     hint.className = 'hint';
@@ -300,8 +311,8 @@ GameRegistry.register({
     container.appendChild(stage);
 
     let state, overlay, overShown, shown = '', aim = null, keyAim = null, panel = null, bits = [], flash = 0, shake = 0, slow = 0, release = 0, gather = 0, shieldTold = false, tipT = 0;
-    let best = ArcadeUtil.bestScore('slingshot');
-    let ladder = L.loadLadder(), stageIdx = Math.min(ladder.cleared, L.STAGES.length - 1);
+    let best = ArcadeUtil.bestScore(which);
+    let ladder = L.loadLadder(undefined, which), stageIdx = FOES[Math.min(ladder.cleared, FOES.length - 1)];
     const stageOf = () => L.STAGES[state.stage];
 
     function reset(stage, withLadder) {
@@ -346,12 +357,13 @@ GameRegistry.register({
     // The foe ladder: each foe opens once the one before is beaten.
     function showLadder() {
       state.paused = true;
-      const rows = L.STAGES.map((st, i) => {
-        const open = L.isOpen(ladder, i), done = i < ladder.cleared;
+      const rows = FOES.map((i, k) => {
+        const st = L.STAGES[i], open = L.isOpen(ladder, i, which), done = k < ladder.cleared;
         return `<button type="button" class="ds-foe${i === stageIdx ? ' on' : ''}" data-foe="${i}" ${open ? '' : 'disabled'}>
-          <span class="ds-foe-n">${done ? '✓' : open ? i + 1 : '🔒'}</span><span><b>${st.name}</b><small>${st.mighty ? 'David’s mighty men · ' : ''}${st.ref}</small></span></button>`;
+          <span class="ds-foe-n">${done ? '✓' : open ? k + 1 : '🔒'}</span><span><b>${st.name}</b><small>${st.mighty ? 'David’s mighty men · ' : ''}${st.ref}</small></span></button>`;
       }).join('');
-      card(`<p class="jm-kicker">The foe ladder</p><h3>Choose your foe</h3><div class="ds-ladder">${rows}</div>`,
+      const lead = which === 'giants' ? '<p class="ds-note">Years later, after Saul’s Camp, David is king: “the Philistines had yet war again with Israel” (2 Samuel 21:15).</p>' : '';
+      card(`<p class="jm-kicker">The foe ladder</p><h3>Choose your foe</h3>${lead}<div class="ds-ladder">${rows}</div>`,
         'Fight: ' + L.STAGES[stageIdx].name, () => { reset(stageIdx); });
       panel.querySelectorAll('[data-foe]').forEach(b => b.addEventListener('click', () => { clearPanel(); reset(+b.dataset.foe); }));
     }
@@ -361,7 +373,7 @@ GameRegistry.register({
       const st = stageOf();
       const note = st.id === 'goliath' ? `<p class="ds-note">Who carries the shield? Goliath’s <strong>shield-bearer</strong>: “one bearing a shield went before him” (1 Samuel 17:7). Sling over him.</p>`
         : st.id === 'ishbi' ? `<p class="ds-note">Hold on for ${st.hold} seconds. Each hit drives him back.</p>` : '';
-      card(`<p class="jm-kicker">Foe ${state.stage + 1} of ${L.STAGES.length}${st.mighty ? ' · David’s mighty men' : ''}</p><h3>${st.name}</h3>
+      card(`<p class="jm-kicker">Foe ${pos(state.stage) + 1} of ${FOES.length}${st.mighty ? ' · David’s mighty men' : ''}</p><h3>${st.name}</h3>
         <p class="ds-quote">${st.quote}</p>
         <p>${st.goal}</p>
         <p><strong>Press on ${st.hero}</strong>, pull back away from the foe, and let go. Pull further to sling harder.</p>${note}`,
@@ -380,19 +392,26 @@ GameRegistry.register({
     }
     function showStageWon() {
       state.paused = true;
-      ladder = L.clearStage(ladder, state.stage);
-      const isNewBest = ArcadeUtil.saveScore('slingshot', state.score);
+      ladder = L.clearStage(ladder, state.stage, undefined, which);
+      const isNewBest = ArcadeUtil.saveScore(which, state.score);
       if (isNewBest) best = state.score;
-      const st = stageOf(), nextIdx = state.stage + 1, last = nextIdx >= L.STAGES.length;
+      const st = stageOf(), nextIdx = FOES[pos(state.stage) + 1], last = nextIdx == null;
       const line = st.id === 'ishbi' ? 'Abishai the son of Zeruiah came to help, and smote the Philistine (2 Samuel 21:17).' : st.mighty ? `${st.hero} prevailed.` : 'The LORD delivered him.';
       if (typeof Celebrate !== 'undefined' && Celebrate.effect) { try { Celebrate.effect('confetti'); } catch (e) { /* decorative */ } }
       if (last) {
-        card(`<p class="jm-kicker">Every foe beaten</p><h3>${st.name} has fallen</h3><p>${line}</p>
-          <p class="ds-quote">“These four were born to the giant in Gath, and fell by the hand of David, and by the hand of his servants.” (2 Samuel 21:22)</p><p>Score ${state.score}${isNewBest ? ' · new best!' : ''}</p>`,
-          'Foe ladder', showLadder);
+        ArcadeUtil.report(which, 'won');
+        const closing = which === 'giants'
+          ? '<p class="ds-quote">“These four were born to the giant in Gath, and fell by the hand of David, and by the hand of his servants.” (2 Samuel 21:22)</p>'
+          : '<p class="ds-quote">“So David prevailed over the Philistine with a sling and with a stone” (1 Samuel 17:50)</p>';
+        // On its own, David's Slingshot points on to the giants, which come years later.
+        const onward = which === 'slingshot' && !opts.journey && typeof openArcadeGame === 'function'
+          ? [['Years later: The Giants of Gath', () => openArcadeGame('giants', { returnTab: 'hub' })]] : [];
+        card(`<p class="jm-kicker">Every foe beaten</p><h3>${st.name} has fallen</h3><p>${line}</p>${closing}<p>Score ${state.score}${isNewBest ? ' · new best!' : ''}</p>`,
+          'Foe ladder', showLadder, onward);
+        panel.querySelector('[data-go]').dataset.allDone = '1';
       } else {
         stageIdx = nextIdx;
-        card(`<p class="jm-kicker">Foe ${state.stage + 1} of ${L.STAGES.length} beaten</p><h3>${st.name} has fallen</h3><p>${line}</p>
+        card(`<p class="jm-kicker">Foe ${pos(state.stage) + 1} of ${FOES.length} beaten</p><h3>${st.name} has fallen</h3><p>${line}</p>
           <p>Score ${state.score}${isNewBest ? ' · new best!' : ''}</p><p class="hint">Next foe unlocked: <strong>${L.STAGES[nextIdx].name}</strong></p>`,
           'Next foe: ' + L.STAGES[nextIdx].name, () => reset(nextIdx), [['Foe ladder', showLadder]]);
         panel.querySelector('[data-go]').dataset.nextFoe = '1';
@@ -400,10 +419,11 @@ GameRegistry.register({
     }
 
     function showEnd() {
-      const isNewBest = ArcadeUtil.saveScore('slingshot', state.score);
+      const isNewBest = ArcadeUtil.saveScore(which, state.score);
       if (isNewBest) best = state.score;
+      ArcadeUtil.report(which, 'lost');
       overlay = ArcadeUtil.showResult(stage, {
-        game: "David's Slingshot", score: state.score, isNewBest, best,
+        game: title, score: state.score, isNewBest, best,
         title: state.rounds ? `${stageOf().name}: ${state.rounds} of ${stageOf().rounds} rounds won` : `${stageOf().name} still stands.`,
         text: (state.cause === 'reached' ? `${stageOf().foe === 'giant' ? 'He' : 'It'} reached you. Sling sooner` : 'Out of stones. Aim') + (stageOf().foe === 'giant' ? ', just under the helmet of brass.' : ' for the head.'),
         verse: '“Thou comest to me with a sword, and with a spear, and with a shield: but I come to thee in the name of the LORD of hosts.” (1 Samuel 17:45)',
@@ -847,5 +867,18 @@ GameRegistry.register({
       _state: () => state,
       _stage: i => reset(i)
     };
-  }
+}
+
+GameRegistry.register({
+  id: 'slingshot',
+  title: "David's Slingshot",
+  sub: 'The lion, the bear, and Goliath',
+  mount(container, opts) { return mountSlingshot(container, 'slingshot', opts); }
+});
+
+GameRegistry.register({
+  id: 'giants',
+  title: 'The Giants of Gath',
+  sub: 'Years later: David and his mighty men (2 Samuel 21)',
+  mount(container, opts) { return mountSlingshot(container, 'giants', opts); }
 });

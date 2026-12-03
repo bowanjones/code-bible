@@ -225,6 +225,14 @@ const ArcadeUtil = {
     return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   },
 
+  // A game reports that it was won (or lost). Games call this at the moment the story goal is
+  // reached; Journeys (js/journeys.js) listen for it to move on to the next chapter. Playing a
+  // game on its own, nothing listens, so it does nothing.
+  report(gameId, outcome) {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+    try { window.dispatchEvent(new CustomEvent('cb:game-result', { detail: { id: gameId, outcome } })); } catch (err) { /* nothing listening */ }
+  },
+
   // The end-of-round card, laid over the stage. Returns the element (remove() it to dismiss).
   //   opts: { game, score, scoreLabel, isNewBest, best, title, text, verse, button, onRestart, extra }
   showResult(stage, opts) {

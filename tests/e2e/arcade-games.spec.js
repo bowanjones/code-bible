@@ -182,11 +182,11 @@ test("David's Slingshot: the foe ladder, aim from David only, pull past the edge
   expect(await page.evaluate(() => Storage.getHighScore('slingshot'))).toBeGreaterThan(0);
 });
 
-test("David's Slingshot: Goliath's shield-bearer, running out of stones, and Abishai's help against Ishbi-benob", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('cb-slingshot-foes', JSON.stringify({ cleared: 3 })));
+test("David's Slingshot: Goliath's shield-bearer, a lost round, the win, then years later the Giants of Gath", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('cb-slingshot-foes', JSON.stringify({ cleared: 2 })); localStorage.removeItem('cb-giants-foes'); });
   await openGame(page, 'slingshot');
-  await expect(page.locator('[data-foe="3"]')).toBeEnabled();
-  await expect(page.locator('[data-foe="4"]')).toBeDisabled();
+  await expect(page.locator('[data-foe]')).toHaveCount(3);                  // the lion, the bear, Goliath: the giants are their own game
+  await expect(page.locator('[data-foe="2"]')).toBeEnabled();
   await page.click('[data-foe="2"]');
   await expect(page.locator('.ds-panel')).toContainText('shield-bearer');
   await expect(page.locator('.ds-panel')).toContainText('1 Samuel 17:7');
@@ -197,18 +197,30 @@ test("David's Slingshot: Goliath's shield-bearer, running out of stones, and Abi
   await st(page, 'SlingshotLogic.launch(s, 150, 0);');
   await expect(page.locator('.arcade-over')).toContainText('Goliath of Gath still stands', { timeout: 10_000 });
   await page.click('.arcade-over .arcade-restart');
-  await expect(page.locator('.ds-panel')).toContainText('Goliath of Gath');
+  await page.click('[data-go]');
+  await page.waitForTimeout(900);
+  // The last round: fell him, and the game points on to the giants, years later.
+  await st(page, 's.round = 4; s.walk = 0;');
+  expect(await slingAtHead(page)).toBe(true);
+  await expect(page.locator('[data-all-done]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.ds-panel')).toContainText('1 Samuel 17:50');
+  await page.locator('.ds-panel button', { hasText: 'Years later' }).click();
+  await expect(page.locator('#arcadeTitle')).toHaveText('The Giants of Gath');
+  await expect(page.locator('.ds-panel')).toContainText('2 Samuel 21:15');
+  await expect(page.locator('[data-foe="3"]')).toBeEnabled();
+  await expect(page.locator('[data-foe="4"]')).toBeDisabled();
   // Ishbi-benob: hold on until Abishai comes.
-  await page.evaluate(() => currentGame.instance._stage(3));
+  await page.click('[data-go]');
   await expect(page.locator('.ds-panel')).toContainText('Abishai');
   await page.click('[data-go]');
   await expect(hud(page)).toContainText('Abishai in');
   await page.waitForTimeout(900);
   await st(page, 's.roundT = s.hold - 0.3;');
-  await expect(page.locator('.arcade-banner')).toContainText('Abishai comes to help', { timeout: 5_000 });
+  await expect(page.locator('.arcade-banner', { hasText: 'Abishai comes to help' })).toBeVisible({ timeout: 5_000 });
   await expect(page.locator('[data-next-foe]')).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.ds-panel')).toContainText('Abishai the son of Zeruiah');
   await expect(page.locator('.ds-panel')).toContainText('Saph');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cb-giants-foes')).cleared)).toBe(1);
 });
 
 test('Jericho March: line up the march, march in step, stay silent, then shout and the wall falls', async ({ page }) => {

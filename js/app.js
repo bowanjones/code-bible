@@ -1137,7 +1137,7 @@ function openArcadeGame(gameId, opts) {
   mount.innerHTML = '';
   showView('view-arcade');
   try {
-    currentGame = { instance: game.mount(mount) || {} };
+    currentGame = { id: gameId, instance: game.mount(mount, { journey: !!opts.journey }) || {} };
   } catch (e) {
     console.error('Game failed to start:', gameId, e);
     mount.innerHTML = '<p class="hint">This game hit an error while starting. Try again, or pick another.</p>';
