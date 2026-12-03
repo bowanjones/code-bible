@@ -807,3 +807,34 @@ test('Jordan Crossing: the spies cross the flood on logs and stepping stones, th
   await expect(hud(page)).toContainText('Twelve stones at Gilgal');
   await expect(page.locator('.arcade-over')).toContainText('All twelve stones', { timeout: 10_000 });
 });
+
+test('The Golden Calf: cast down the tables, grind the calf, hew two tables, write the ten words', async ({ page }) => {
+  await openGame(page, 'calf');
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('cast them down');
+  await page.keyboard.press(' ');
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('Grind the calf', { timeout: 5_000 });
+  // Grind by drawing circles round the calf.
+  const box = await page.locator('.arcade-canvas').boundingBox();
+  const k = box.width / 360, cx = box.x + 180 * k, cy = box.y + 290 * k;
+  await page.mouse.move(cx + 90 * k, cy); await page.mouse.down();
+  for (let a = 0; a <= Math.PI * 2 * 3; a += 0.3) await page.mouse.move(cx + Math.cos(a) * 90 * k, cy + Math.sin(a) * 90 * k);
+  await page.mouse.up();
+  expect(await st(page, 'return s.ground > 0.3')).toBe(true);
+  // ...and the keys finish it.
+  for (let i = 0; i < 40 && await st(page, 'return s.act') === 'calf'; i++) await page.keyboard.press(i % 2 ? 'ArrowLeft' : 'ArrowRight');
+  await expect(page.locator('#arcadeMount .hint').first()).toContainText('Hew two new tables');
+  // Trace the first table with the pointer, the second with the keys.
+  const pts = await st(page, 'return s.path.map(p => [p.x, p.y])');
+  await page.mouse.move(box.x + pts[0][0] * k, box.y + pts[0][1] * k); await page.mouse.down();
+  for (const [x, y] of pts) await page.mouse.move(box.x + x * k, box.y + y * k, { steps: 2 });
+  await page.mouse.up();
+  expect(await st(page, 'return s.tablet')).toBe(1);
+  for (let i = 0; i < 80 && await st(page, 'return s.act') === 'hew'; i++) await page.keyboard.press('ArrowRight');
+  // Write the ten words in order (one out of turn first).
+  await expect(page.locator('.gc-word')).toHaveCount(10);
+  await page.locator('.gc-word[data-n="5"]').click();
+  expect(await st(page, 'return s.mistakes')).toBe(1);
+  for (let n = 1; n <= 10; n++) await page.locator(`.gc-word[data-n="${n}"]`).click();
+  await expect(page.locator('.arcade-over')).toContainText('Exodus 34:6', { timeout: 10_000 });
+  expect(await page.evaluate(() => Storage.getHighScore('calf'))).toBeGreaterThan(0);
+});

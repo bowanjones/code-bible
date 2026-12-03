@@ -1350,3 +1350,9 @@ body.focus-read .listen-bar .la-human, body.focus-read .listen-bar .la-voice-btn
 /* Nehemiah's Wall: the story line between waves */
 .nw-story{margin:0 0 8px; padding:6px 10px; border-left:3px solid var(--brass); background:var(--brass-tint); border-radius:6px; font-family:'Source Serif 4',serif; font-style:italic; font-size:13.5px; line-height:1.4; color:var(--ink);}
 .nw-story.new{animation:wsPop .4s ease;}
+/* The Golden Calf: the ten words to write again */
+.gc-words{display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;}
+.gc-word{min-height:44px; padding:6px 8px; border:1px solid var(--line-strong); border-radius:10px; background:var(--parchment-raised); color:var(--ink); font:inherit; font-size:13px; line-height:1.25; cursor:pointer; text-align:left;}
+.gc-word.done{opacity:.4; text-decoration:line-through; cursor:default;}
+.gc-word.miss{animation:wsMiss .3s ease; border-color:var(--bad);}
+.gc-word:focus-visible{outline:2px solid var(--brass); outline-offset:1px;}
