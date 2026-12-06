@@ -186,7 +186,8 @@ const ArcadeUtil = {
   // Keeps a canvas small enough that it, plus `reserve` pixels of page around it
   // (header, HUD, controls), fits on one screen, so a phone never has to scroll mid-game.
   // Measures the page on mount and on every resize: the canvas shrinks until the canvas and
-  // everything after it in `container` (controls) fit above the bottom navigation bar.
+  // everything after it in `container` (controls) fit above the bottom navigation bar, and if
+  // the controls still start out hidden behind that bar, scrolls them into view once.
   // Returns a function that stops listening.
   autoFit(canvas, container, opts) {
     opts = opts || {};
@@ -199,15 +200,31 @@ const ArcadeUtil = {
         const r = nav.getBoundingClientRect();
         if (r.height && r.width > window.innerWidth * 0.6 && r.top < window.innerHeight) navH = window.innerHeight - r.top;
       }
-      const cr = canvas.getBoundingClientRect();
+      const cr = canvas.getBoundingClientRect(), box = container.getBoundingClientRect();
       const top = cr.top + window.scrollY;
-      const below = Math.max(0, container.getBoundingClientRect().bottom - cr.bottom);
-      const avail = window.innerHeight - navH - top - below - 10;
-      const maxW = Math.max(opts.min || 230, Math.floor(avail * lw / lh));
+      const below = Math.max(0, box.bottom - cr.bottom);
+      const min = opts.min || 230;
+      // First try to fit with the page scrolled to the top. When there's too much above the game
+      // for that (a Journey's bar, a long hint), fit it with the game's own top at the top of the
+      // screen instead; showControls() then scrolls it there.
+      let avail = window.innerHeight - navH - top - below - 10;
+      if (Math.floor(avail * lw / lh) < min) avail = window.innerHeight - navH - Math.max(0, cr.top - box.top) - below - 18;
+      const maxW = Math.max(min, Math.floor(avail * lw / lh));
       canvas.style.maxWidth = Math.min(Math.round(lw * (opts.grow || 1)), maxW) + 'px';
     };
+    // If the controls under the game end up behind the bottom navigation bar, scroll just enough
+    // to show them (never past the top of the game), so a phone can play without scrolling first.
+    const showControls = () => {
+      if (!container.isConnected) return;
+      const nav = document.querySelector('.bottom-nav');
+      const r = nav && nav.getBoundingClientRect();
+      const limit = r && r.height && r.top < window.innerHeight ? r.top : window.innerHeight;
+      const box = container.getBoundingClientRect();
+      const hidden = box.bottom + 8 - limit;
+      if (hidden > 0) window.scrollBy(0, Math.min(hidden, Math.max(0, box.top - 8)));
+    };
     fit();
-    const raf = requestAnimationFrame(fit);
+    const raf = requestAnimationFrame(() => { fit(); requestAnimationFrame(showControls); });
     window.addEventListener('resize', fit);
     return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', fit); };
   },

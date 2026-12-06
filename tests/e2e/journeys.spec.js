@@ -152,3 +152,21 @@ test('a real win inside a game moves the journey on (the Golden Calf, played thr
   await expect(card).toContainText('Exodus 34:6');
   expect(await page.evaluate(() => Storage.state.journeys.moses.done)).toBe(4);
 });
+
+test('on a phone, a journey game and its move pad start fully above the bottom menu', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openGames(page);
+  for (const [id, index] of [['david', 1], ['moses', 1], ['joshua', 0]]) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(([j, i]) => JourneyUI.play(j, i), [id, index]);
+    const pad = page.locator('.arcade-dpad:visible').first();
+    await expect(pad).toBeVisible();
+    await expect.poll(async () => {
+      const navTop = await page.locator('.bottom-nav').evaluate(n => n.getBoundingClientRect().top);
+      const box = await pad.boundingBox();
+      return box.y + box.height <= navTop;
+    }, { message: `${id} chapter ${index + 1}: the pad is above the menu` }).toBe(true);
+    const canvas = await page.locator('canvas:visible').first().boundingBox();
+    expect(canvas.y, `${id}: the top of the game is on screen`).toBeGreaterThanOrEqual(0);
+  }
+});
