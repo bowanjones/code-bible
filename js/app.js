@@ -1098,19 +1098,25 @@ function unmountCurrentGame() {
     try { currentGame.instance.unmount(); } catch (e) { /* ignore a game's cleanup error */ }
   }
   currentGame = null;
+  ArcadeUtil._holds.clear();
+  GameLayer.close();                       // gives the page its scrolling back
 }
 
 // Bridge used by story.js and the Library: mount a registered game.
 //   opts.returnTab: 'story' | 'hub' — where Back goes
 //   opts.beat: the Story beat that launched it (enables "Mark complete")
+//   opts.again: the same game starting over, so no start card and the same way back
+// Arcade games open in the full-screen layer (js/games/layer.js); puzzles stay on the page.
 function openArcadeGame(gameId, opts) {
   opts = opts || {};
   const game = GameRegistry.get(gameId);
   if (!game) { toast('That game isn\u2019t available yet.'); return; }
 
+  // Where the reader was in the Games list, to put them back there afterwards.
+  const listY = $('view-arcade').classList.contains('active') ? (arcadeReturn.listY || 0) : $('view-hub').classList.contains('active') ? window.scrollY : 0;
   unmountCurrentGame();
   activeStoryBeat = opts.beat || null;
-  arcadeReturn = { tab: opts.returnTab || 'hub', beat: opts.beat || null, journey: opts.journey || null };
+  arcadeReturn = { tab: opts.returnTab || 'hub', beat: opts.beat || null, journey: opts.journey || null, listY, gameId };
   if (!opts.journey && typeof JourneyUI !== 'undefined') JourneyUI.leaving();   // a game played on its own never moves a journey on
   setActiveNav(arcadeReturn.tab === 'story' ? 'story' : 'hub');
 
@@ -1143,12 +1149,21 @@ function openArcadeGame(gameId, opts) {
   const mount = $('arcadeMount');
   mount.innerHTML = '';
   showView('view-arcade');
+  if (game.arcade) GameLayer.open(game.title || gameId);
   try {
     currentGame = { id: gameId, instance: game.mount(mount, { journey: !!opts.journey }) || {} };
+    if (game.arcade) GameLayer.ready(mount, { beat: !!opts.beat, skipStart: !!opts.again });
   } catch (e) {
     console.error('Game failed to start:', gameId, e);
     mount.innerHTML = '<p class="hint">This game hit an error while starting. Try again, or pick another.</p>';
   }
+}
+
+// The pause menu's "Start over": the same game from the top, with the same way back.
+function restartArcadeGame() {
+  const { tab, beat, journey, gameId } = arcadeReturn;
+  if (journey) JourneyUI.play(journey.id, journey.index, true);
+  else openArcadeGame(gameId, { returnTab: tab, beat, again: true });
 }
 
 // The bar above a Story game. "Continue" marks it done and goes straight on to the next stop
@@ -1175,7 +1190,7 @@ function bindBeatBar(bar, beat, done, back) {
 }
 
 function leaveArcade() {
-  const { tab, beat, journey } = arcadeReturn;
+  const { tab, beat, journey, listY } = arcadeReturn;
   if (journey && typeof JourneyUI !== 'undefined') { unmountCurrentGame(); JourneyUI.open(journey.id); return; }
   unmountCurrentGame();
   activeStoryBeat = null;
@@ -1183,6 +1198,7 @@ function leaveArcade() {
     goBackToStoryList(beat);
   } else {
     showTab('hub');
+    if (listY) window.scrollTo(0, listY);
   }
 }
 
