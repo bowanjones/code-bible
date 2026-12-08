@@ -42,3 +42,25 @@ Rules of thumb:
    - `games.spec.js` and `arcs.spec.js` already open every game and every Story stop.
 
 Run `npm test` before you push; the deploy runs the same checks.
+
+## Full-screen games
+
+Register a canvas game with `arcade: true` and it opens in the full-screen layer
+(`js/games/layer.js`). The layer takes care of:
+
+- **How to play.** Your `.hint` paragraph is hidden and shown on the start card and in the pause menu.
+- **Size and colour.** Call `ArcadeUtil.autoFit(canvas, container)`. The canvas becomes as large as fits,
+  and the screen around it takes the colours of its top and bottom edges (so don't draw bars right on the edge).
+- **Pause.** Run the game with `ArcadeUtil.loop`; it stands still while a menu or card is up.
+- **Swipes.** `ArcadeUtil.bindSwipe` works anywhere on the screen and chains without lifting.
+  `makeDpad` / `makeControls` buttons only appear if the player turns on "On-screen buttons".
+
+Between levels use `ArcadeUtil.verseCard(stage, { kicker, title, verse: { text, ref }, note })`. Write the verse as
+`{ text: '…', ref: 'Book 1:2' }` and `tests/unit/game-feel.test.js` checks it against the KJV.
+
+When the player loses, call `ArcadeUtil.showResult(stage, { lost: true, onRestart })`, where `onRestart` starts the
+*same level* at once, with no cards. `ArcadeUtil.lostLevel(id, level)` and `ArcadeUtil.ease(id, level)` give quiet help
+after a few losses.
+
+Keep the size of anything that collides in the Logic, next to what is drawn, and add it to the game's `_sprites()` so
+`tests/e2e/fullscreen.spec.js` can measure the drawing against the hitbox.

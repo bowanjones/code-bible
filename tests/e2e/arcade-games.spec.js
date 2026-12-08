@@ -11,6 +11,15 @@ async function openGame(page, id) {
   await expect(card).not.toHaveClass(/stub-game/);              // a real game, not "In the works"
   await card.click();
   await expectView(page, 'view-arcade');
+  const play = page.locator('#glGo');                           // the how-to card of a full-screen game
+  if (await play.isVisible()) await play.click();
+}
+// Go on from a scripture card between levels, checking which verse it showed.
+async function readVerse(page, ref) {
+  const card = page.locator('.verse-card');
+  await expect(card).toContainText(ref, { timeout: 10_000 });
+  await card.locator('[data-verse-go]').click();
+  await expect(card).toHaveCount(0);
 }
 
 const hud = page => page.locator('.arcade-hud-bar');
@@ -37,8 +46,7 @@ test('Exodus Escape: change lanes, jump and slide, gather jewels, unlock achieve
   await st(page, 's.jewels.push({ z: 6, lane: 0, h: 0, gold: true });');
   await expect(hud(page)).toContainText('\u{1F48E} 1', { timeout: 5_000 });
   await expect(page.locator('.runner-ach-btn')).toContainText('Achievements 1/');
-  await page.click('.runner-ach-btn');
-  await expect(page.locator('.runner-ach.got')).toContainText('First jewel');
+  await expect(page.locator('.runner-ach-btn')).toBeHidden();               // out of the way while running
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('codebible.exodus.achievements'))['first-jewel'])).toBe(true);
   // Skip ahead to just short of the shore with a clear path.
   await st(page, 's.dist = s.cfg.goal - 20; s.obstacles = []; s.jewels = []; s.chase = 0;');
@@ -47,6 +55,8 @@ test('Exodus Escape: change lanes, jump and slide, gather jewels, unlock achieve
   await page.click('.arcade-restart');
   await expect(page.locator('.arcade-over')).toHaveCount(0);
   await expect(hud(page)).toContainText('Swipe to run');
+  await page.click('.runner-ach-btn');
+  await expect(page.locator('.runner-ach.got').first()).toContainText('First jewel');
 });
 
 test('Exodus Escape: running into a boulder ends the run', async ({ page }) => {
@@ -119,12 +129,14 @@ test('Armor of God: named temptations; clear a wave for the belt of truth, then 
   expect(await st(page, 'return s.input.target')).toBe(null);
   await st(page, 's.foes.forEach(f => { f.hp = 0; });');
   await expect(page.locator('.arcade-pill[data-piece="belt"]')).toHaveClass(/on/);
+  await readVerse(page, 'Ephesians 6:14');
   await expect(hud(page)).toContainText('Wave 2', { timeout: 6_000 });
   await st(page, 's.lives = 1; s.invuln = 0; s.breast = false; s.darts.push({ x: s.px, y: s.cfg.py, vx: 0, vy: 1 });');
   await expect(page.locator('.arcade-over')).toContainText('1 of 6 pieces', { timeout: 10_000 });
   expect(await page.evaluate(() => Storage.getHighScore('galaga'))).toBeGreaterThan(0);
-  await page.click('.arcade-restart');
-  await expect(page.locator('.arcade-pill.on')).toHaveCount(0);
+  await page.click('.arcade-restart');                                       // the same wave, with the belt still on
+  await expect(hud(page)).toContainText('Wave 2');
+  await expect(page.locator('.arcade-pill.on')).toHaveCount(1);
 });
 
 // A throw that the rules say reaches the head, found by trying throws on a copy of the game.
@@ -196,8 +208,8 @@ test("David's Slingshot: Goliath's shield-bearer, a lost round, the win, then ye
   await st(page, 's.stones = 1; s.phase = "aim";');
   await st(page, 'SlingshotLogic.launch(s, 150, 0);');
   await expect(page.locator('.arcade-over')).toContainText('Goliath of Gath still stands', { timeout: 10_000 });
-  await page.click('.arcade-over .arcade-restart');
-  await page.click('[data-go]');
+  await page.click('.arcade-over .arcade-restart');                          // straight back into the round, no cards
+  await expect(page.locator('.ds-panel')).toHaveCount(0);
   await page.waitForTimeout(900);
   // The last round: fell him, and the game points on to the giants, years later.
   await st(page, 's.round = 4; s.walk = 0;');
@@ -258,7 +270,9 @@ test('Jericho March: missing every note makes the march fall out of step, and th
   await page.click('[data-go]');
   await st(page, 's.steady = 5;');
   await expect(page.locator('.jm-note')).toContainText('fell out of step', { timeout: 10_000 });
-  await expect(page.locator('[data-go]')).toContainText('March day 1');
+  await expect(page.locator('[data-go]')).toHaveText('Try again');
+  await page.click('[data-go]');
+  expect(await st(page, 'return [s.phase, s.day].join()')).toBe('march,1');
 });
 
 test('Down the Steep Place: one tap jumps the whole herd, and they run down into the sea', async ({ page }) => {
@@ -395,26 +409,24 @@ test('Memory Match: find every pair and see the result', async ({ page }) => {
   expect(await page.evaluate(() => Storage.getHighScore('memorymatch'))).toBeGreaterThan(0);
 });
 
-test('Fill in the Blank: a round of ten verses ends with stars and a best score', async ({ page }) => {
+test('Catch the Word: catch the words in order, read each whole verse, and finish the round', async ({ page }) => {
   await openGame(page, 'fillblank');
-  await expect(page.locator('.pk-count')).toContainText('Verse 1 of 10');
-  for (let i = 0; i < 10; i++) {
-    await expect(page.locator('.pk-count')).toContainText(`Verse ${i + 1} of 10`);
-    await expect(page.locator('.quiz-opt:not([disabled])')).toHaveCount(4);      // the next verse is ready
-    const answer = await page.evaluate(() => {
-      // The right option is the one whose word completes the verse in the pool.
-      const opts = Array.from(document.querySelectorAll('.quiz-opt')).map(b => b.dataset.opt);
-      const ref = document.querySelector('.fb-ref').textContent;
-      const v = versePool().find(x => x.ref.toUpperCase() === ref.toUpperCase() && opts.includes(x.answer));
-      return v.answer;
-    });
-    if (i === 0) await page.keyboard.press(String(await page.evaluate(a => Array.from(document.querySelectorAll('.quiz-opt')).findIndex(b => b.dataset.opt === a) + 1, answer)));
-    else await page.locator(`.quiz-opt[data-opt="${answer}"]`).click();
-    await expect(page.locator('.fb-blank')).toHaveText(answer);
+  await expect(hud(page)).toContainText('Verse 1 of 5');
+  // A wrong word puts out a lamp.
+  await page.waitForFunction(() => currentGame.instance._state().lanterns.some(l => !l.right && l.y > 0.15));
+  const bad = await st(page, 'return s.lanterns.find(l => !l.right && l.y > 0.15).id');
+  await page.locator(`.cwd-lantern[data-id="${bad}"]`).dispatchEvent('pointerdown');
+  await expect(page.locator('.cwd-lamps .lit')).toHaveCount(4);
+  for (let v = 0; v < 5; v++) {
+    const ref = await st(page, 'return s.verse.ref'), n = await st(page, 'return s.verse.gaps.length');
+    for (let k = 0; k < n; k++) {
+      if (k === 0) await page.keyboard.press(String(await st(page, 'return s.lanterns.find(l => l.right).lane + 1')));
+      else { const id = await st(page, 'return s.lanterns.find(l => l.right).id'); await page.locator(`.cwd-lantern[data-id="${id}"]`).dispatchEvent('pointerdown'); }
+    }
+    await readVerse(page, ref);
   }
-  await expect(page.locator('.pk-end')).toContainText('10 / 10');
-  await expect(page.locator('.pk-star.on')).toHaveCount(3);
-  expect(await page.evaluate(() => Storage.getHighScore('fillblank'))).toBe(10);
+  await expect(page.locator('.arcade-over')).toContainText('5 verses made whole');
+  expect(await page.evaluate(() => Storage.getHighScore('fillblank'))).toBeGreaterThan(1000);
 });
 
 test("Nehemiah's Wall: how-to, place and upgrade a post, auto waves, pause, speed, and the wall finished", async ({ page }) => {
@@ -543,7 +555,9 @@ test("Noah's Ark: build the ark, two by two, the flood, the raven and the dove, 
   await st(page, 's.rain = s.cfg.rainTime - 0.1;');
   await expect(page.locator('.noah-panel')).toContainText('The flood', { timeout: 15_000 });
   await page.click('[data-go]');
-  // Chapter 3: the controls show; steering and leaning work; forty days pass.
+  // Chapter 3: steering and leaning work; forty days pass. The buttons only show if asked for.
+  await expect(page.locator('.noah-controls')).toBeHidden();
+  await page.evaluate(() => GameLayer.setButtons(true));
   await expect(page.locator('.noah-controls')).toBeVisible();
   await page.keyboard.down('ArrowUp');
   await page.waitForFunction(() => currentGame.instance._state().ark.y < 280);
@@ -584,14 +598,15 @@ test('Jonah: throw the wares overboard, ride the great fish, and tell Nineveh', 
   expect(await st(page, 'return s.thrown')).toBe(1);
   // The rest of the crates, then on to the fish.
   await page.evaluate(() => new Promise(done => { const s = currentGame.instance._state(); const t = setInterval(() => { s.crates.forEach(c => { if (!c.gone) JonahLogic.tapCrate(s, c.x, c.y - 8); }); if (s.act !== 'storm') { clearInterval(t); done(); } }, 100); }));
-  await page.waitForFunction(() => currentGame.instance._state().act === 'fish', null, { timeout: 10_000 });
+  await readVerse(page, 'Jonah 1:17');
   await expect(page.locator('#arcadeMount .hint').first()).toContainText('great fish');
   // Steer with the keyboard.
   const y0 = await st(page, 'return s.fish.y');
-  await page.keyboard.down('ArrowUp'); await page.waitForTimeout(400); await page.keyboard.up('ArrowUp');
-  expect(await st(page, 'return s.fish.y')).toBeLessThan(y0);
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(y => currentGame.instance._state().fish.y < y, y0);
+  await page.keyboard.up('ArrowUp');
   await st(page, 's.actT = s.cfg.fishTime - 0.2;');
-  await page.waitForFunction(() => currentGame.instance._state().act === 'nineveh', null, { timeout: 10_000 });
+  await readVerse(page, 'Jonah 3:2');
   // Tap the king.
   await page.mouse.click(box.x + 180 * k, box.y + 80 * k);
   expect(await st(page, 'return s.kingTold')).toBe(true);
@@ -621,6 +636,7 @@ test("Gideon's 300: choose the men who lap, creep in while the watchman looks aw
   expect(await st(page, 'return s.wrongTaps')).toBe(1);
   // Three hundred: on to the camp.
   await st(page, 's.kept = s.cfg.keep - 1; const m = s.men.find(x => x.state === "walk") || s.men[0]; m.state = "drink"; m.lapper = true; m.drink = 99; GideonLogic.chooseMan(s, m.id);');
+  await readVerse(page, 'Judges 7:7');
   await expect(page.locator('#arcadeMount .hint').first()).toContainText('Take your places');
   // Move a company while he looks away (the button), and get spotted while he looks.
   await st(page, 's.guard = "away"; s.guardT = 30;');
@@ -634,6 +650,7 @@ test("Gideon's 300: choose the men who lap, creep in while the watchman looks aw
   await st(page, 's.guard = "away"; s.guardT = 30;');
   for (const k of ['1', '1', '1', '2', '2', '2', '3', '3', '3']) await page.keyboard.press(k);
   await expect(page.locator('.gd-act')).toHaveCount(4);
+  await readVerse(page, 'Judges 7:15');
   // Pressing during Gideon's demonstration does nothing.
   await page.locator('[data-act="horn"]').dispatchEvent('pointerdown');
   expect(await st(page, 'return s.input.length')).toBe(0);
@@ -704,7 +721,9 @@ test("Saul's Camp: creep through the cave and cut Saul's robe, get caught in the
   await page.keyboard.press('ArrowLeft');
   expect(await st(page, 'return [s.x, s.y].join()')).toBe('3,10');
   // The on-screen pad works too.
+  await page.evaluate(() => GameLayer.setButtons(true));                     // the pause menu's on-screen buttons
   await page.locator('.sc-dpad .dpad-btn').filter({ hasText: '↑' }).click();
+  await page.evaluate(() => GameLayer.setButtons(false));
   expect(await st(page, 'return [s.x, s.y].join()')).toBe('3,9');
   // Tapping beside David steps toward the tap.
   const box = await page.locator('.arcade-canvas').boundingBox();
@@ -724,12 +743,14 @@ test("Saul's Camp: creep through the cave and cut Saul's robe, get caught in the
   await page.click('[data-next]');
   await expect(page.locator('.sc-panel')).toContainText('1 Samuel 26:7');
   await page.click('[data-go]');
-  await st(page, 's.sleepers.forEach(z => { z.meter = 0.98; });');
+  // (Everyone is a hair from waking, and the last step was just now, so the meters barely settle
+  // before the key press lands. At 0.98 and standing still they could settle too far first.)
+  await st(page, 's.sinceMove = 0; s.sleepers.forEach(z => { z.meter = 0.999; });');
   await page.keyboard.press('ArrowUp');
   await expect(page.locator('[data-retry]')).toBeVisible();
   await expect(page.locator('.sc-panel')).toContainText('woke');
-  await page.click('[data-retry]');
-  await page.click('[data-go]');
+  await page.click('[data-retry]');                                          // the same level at once, no card
+  await expect(page.locator('.sc-panel')).toHaveCount(0);
   expect(await st(page, 'return [s.level, s.over, s.got.length].join()')).toBe('1,false,0');
   // The hill: reach the top, then call to Abner and hear Saul's answer.
   await page.evaluate(() => currentGame.instance._level(2));
@@ -770,6 +791,7 @@ test('Exodus Escape: real touch swipes change lanes, jump and slide; the desert 
   // The desert first, then the sea parts.
   await expect(hud(page)).toContainText('The desert');
   await st(page, 's.dist = ExodusEscapeLogic.CFG.desertEnd - 2; s.chase = 0;');
+  await readVerse(page, 'Exodus 14:21');
   await expect(hud(page)).toContainText('The sea parts', { timeout: 5_000 });
   await st(page, 's.dist = ExodusEscapeLogic.CFG.desertEnd + ExodusEscapeLogic.CFG.parting - 1;');
   await expect(page.locator('.arcade-banner', { hasText: 'midst of the sea' })).toBeVisible({ timeout: 5_000 });
@@ -794,17 +816,20 @@ test('Jordan Crossing: the spies cross the flood on logs and stepping stones, th
   // Both spies home: the waters stand up, and act 2 begins.
   await st(page, 's.py = 1; s.px = 4; s.pause = 0;');
   await page.keyboard.press('ArrowUp');
+  await readVerse(page, 'Joshua 2:24');
   await expect(hud(page)).toContainText('spies 1/2');
   await page.waitForFunction(() => currentGame.instance._state().py === 11);
   await st(page, 's.py = 1; s.px = 4;');
   await page.keyboard.press('ArrowUp');
   await expect(hud(page)).toContainText('The waters stand up');
+  await readVerse(page, 'Joshua 3:16');
   await expect(hud(page)).toContainText('0/12', { timeout: 8_000 });
   await expect(page.locator('#arcadeMount .hint').first()).toContainText('Carry each stone');
   // The last stone: the memorial, then the result.
   await st(page, 's.lanes.forEach(l => { if (l) l.items = []; }); s.stones = 11; s.started = true; s.py = 1; s.carrying = true;');
   await page.keyboard.press('ArrowUp');
   await expect(hud(page)).toContainText('Twelve stones at Gilgal');
+  await readVerse(page, 'Joshua 4:22');
   await expect(page.locator('.arcade-over')).toContainText('All twelve stones', { timeout: 10_000 });
 });
 
@@ -822,6 +847,7 @@ test('The Golden Calf: cast down the tables, grind the calf, hew two tables, wri
   expect(await st(page, 'return s.ground > 0.3')).toBe(true);
   // ...and the keys finish it.
   for (let i = 0; i < 40 && await st(page, 'return s.act') === 'calf'; i++) await page.keyboard.press(i % 2 ? 'ArrowLeft' : 'ArrowRight');
+  await readVerse(page, 'Exodus 34:1');
   await expect(page.locator('#arcadeMount .hint').first()).toContainText('Hew two new tables');
   // Trace the first table with the pointer, the second with the keys.
   const pts = await st(page, 'return s.path.map(p => [p.x, p.y])');
@@ -830,6 +856,7 @@ test('The Golden Calf: cast down the tables, grind the calf, hew two tables, wri
   await page.mouse.up();
   expect(await st(page, 'return s.tablet')).toBe(1);
   for (let i = 0; i < 80 && await st(page, 'return s.act') === 'hew'; i++) await page.keyboard.press('ArrowRight');
+  await readVerse(page, 'Exodus 34:4');
   // Write the ten words in order (one out of turn first).
   await expect(page.locator('.gc-word')).toHaveCount(10);
   await page.locator('.gc-word[data-n="5"]').click();
