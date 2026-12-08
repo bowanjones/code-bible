@@ -130,7 +130,27 @@ const NehemiahLogic = (() => {
     return true;
   }
 
+  // A picture of the wall as each wave begins, so a lost wave can be fought again.
+  const KEEP = ['silver', 'wall', 'wave', 'score', 'stopped', 'built', 'nextId'];
+  function remember(s) {
+    s.mark = { posts: JSON.parse(JSON.stringify(s.posts)) };
+    KEEP.forEach(k => { s.mark[k] = s[k]; });
+  }
+  // Back to the start of the wave that was lost: the same posts, time to change them, the wall
+  // patched to at least half, and (after losing it more than once) some silver to help.
+  function retry(old, rng, ease) {
+    const s = newState(rng);
+    if (!old.mark) return s;
+    KEEP.forEach(k => { s[k] = old.mark[k]; });
+    s.posts = old.mark.posts;
+    s.wall = Math.max(s.wall, Math.ceil(newState(rng).wall / 2));
+    s.silver += Math.round((ease || 0) * 500);
+    if (s.wave > 0) { s.phase = 'break'; s.breather = CFG.breather; s.paused = true; }
+    return s;
+  }
+
   function queueWave(s) {
+    remember(s);
     s.wave++;
     s.phase = 'wave';
     s.waveT = 0;
@@ -221,11 +241,12 @@ const NehemiahLogic = (() => {
     return ev;
   }
 
-  return { CFG, POSTS, RAIDERS, WAVES, ROUTE, PATH, LENGTH, newState, build, upgrade, sell, start, nextNow, setPaused, step, at, isRoad, buildable, postAt, stats, upgradeCost, sellValue, boostAt };
+  return { retry, CFG, POSTS, RAIDERS, WAVES, ROUTE, PATH, LENGTH, newState, build, upgrade, sell, start, nextNow, setPaused, step, at, isRoad, buildable, postAt, stats, upgradeCost, sellValue, boostAt };
 })();
 
 GameRegistry.register({
   id: 'nehemiah',
+  arcade: true,
   title: "Nehemiah's Wall",
   sub: 'Build the wall and guard it',
   mount(container) {
@@ -235,7 +256,9 @@ GameRegistry.register({
     const hint = document.createElement('p');
     hint.className = 'hint';
     hint.style.margin = '0 0 8px';
-    hint.innerHTML = 'Raiders are coming for the breach in the wall. <strong>Pick a post below, tap beside the road to place it</strong>, then press Start. Tap any post to upgrade it. <button type="button" class="link-btn nw-help-link">How to play</button>';
+    hint.innerHTML = 'Raiders are coming for the breach in the wall. <strong>Pick a post below, tap beside the road to place it</strong>, then press Start. Tap any post to upgrade it.';
+    const help = document.createElement('button');
+    help.type = 'button'; help.className = 'nw-help-link'; help.textContent = '?'; help.setAttribute('aria-label', 'How to play');
 
     const hud = ArcadeUtil.makeHud();
     const canvas = ArcadeUtil.makeCanvas(W, H, { hidpi: true });
@@ -277,6 +300,13 @@ GameRegistry.register({
     let state, overlay, overShown, tool = 'builder', selected = null, hover = null, speed = 1, panel = null, flashes = [], pops = [], fallen = [];
     let best = ArcadeUtil.bestScore('nehemiah');
 
+    function again() {
+      state = L.retry(state, undefined, ArcadeUtil.ease('nehemiah', state.wave));
+      overlay.remove(); overlay = null;
+      overShown = false; selected = null; flashes = []; pops = []; fallen = [];
+      ArcadeUtil.toast(stage, `Wave ${state.wave + 1} again. Change your posts, then press ${state.phase === 'setup' ? 'Start' : 'Resume'}.`, 2600);
+      refresh(true);
+    }
     function reset() {
       state = L.newState();
       if (overlay) { overlay.remove(); overlay = null; }
@@ -348,7 +378,7 @@ GameRegistry.register({
       const wasPaused = state.paused;
       if (state.phase !== 'setup') L.setPaused(state, true);
       panel = document.createElement('div');
-      panel.className = 'nw-guide';
+      panel.className = 'jm-panel nw-guide';
       panel.innerHTML = `<div class="jm-card"><p class="jm-kicker">Nehemiah 4 • how to play</p><h3>Build the wall, guard the breach</h3>
         <p>Raiders come down the road toward the gap in the wall. Every one that gets through weakens the wall \u{1F9F1}.</p>
         <ul class="nw-howto">${Object.keys(L.POSTS).map(k => `<li><span>${L.POSTS[k].icon}</span><div><strong>${L.POSTS[k].name}</strong> (${L.POSTS[k].cost}) ${L.POSTS[k].what}</div></li>`).join('')}</ul>
@@ -357,14 +387,15 @@ GameRegistry.register({
       const go = ArcadeUtil.makeOverlayButton(state.phase === 'setup' ? 'Got it' : 'Back to the wall', () => { clearPanel(); if (state.phase !== 'setup') L.setPaused(state, wasPaused); refresh(true); });
       go.dataset.go = '1';
       panel.firstElementChild.appendChild(go);
-      container.insertBefore(panel, hud.el);
-      try { panel.scrollIntoView({ block: 'nearest' }); } catch (e) { /* fine */ }
+      stage.appendChild(panel);
     }
-    hint.querySelector('.nw-help-link').addEventListener('click', showHowTo);
+    ctl.appendChild(help);
+    help.addEventListener('click', showHowTo);
 
     function showEnd() {
       const isNewBest = ArcadeUtil.saveScore('nehemiah', state.score);
       if (isNewBest) best = state.score;
+      if (!state.won) ArcadeUtil.lostLevel('nehemiah', state.wave);
       overlay = ArcadeUtil.showResult(stage, {
         game: "Nehemiah's Wall", score: state.score, isNewBest, best,
         title: state.won ? 'The wall is finished!' : `The breach held for ${state.built} of ${C.waves} waves`,
@@ -372,7 +403,7 @@ GameRegistry.register({
         verse: state.won
           ? '“So the wall was finished in the twenty and fifth day of the month Elul, in fifty and two days.” (Nehemiah 6:15)'
           : '“Be not ye afraid of them: remember the Lord, which is great and terrible, and fight for your brethren.” (Nehemiah 4:14)',
-        button: 'Build again', onRestart: reset,
+        lost: !state.won, button: state.won ? 'Build again' : 'Try again', onRestart: state.won ? reset : again,
         celebrate: state.won ? 'fireworks' : null
       });
     }
@@ -393,7 +424,6 @@ GameRegistry.register({
       if (p) {
         selected = selected && selected.c === c && selected.r === r ? null : { c, r };
         refresh(true);
-        if (selected) setTimeout(() => { try { info.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) { /* fine */ } }, 30);
         return;
       }
       selected = null;
@@ -612,6 +642,7 @@ GameRegistry.register({
         ev.forEach(e => {
           if (e === 'stopped') before.forEach(r => { if (r.hp <= 0 && r.down) { const p = L.at(r.d); fallen.push({ x: p.x * CELL, y: p.y * CELL - 8, life: 0.9, silver: L.RAIDERS[r.kind].silver }); r.down = false; } });
           if (e === 'harm' && navigator.vibrate) { try { navigator.vibrate(40); } catch (err) { /* not supported */ } }
+          if (e === 'wave-done') ArcadeUtil.wonLevel('nehemiah', state.wave);
           if (e === 'wave-done' && !state.over) { ArcadeUtil.toast(stage, `Wave ${state.wave} held! The wall rises. +${30 + state.wave * 8} silver`, 1800); story.textContent = STORY[Math.min(STORY.length - 1, state.wave - 1)]; story.classList.remove('new'); void story.offsetWidth; story.classList.add('new'); }
           if (e === 'wave') ArcadeUtil.toast(stage, state.wave === C.waves ? 'The last wave: their captain is with them!' : `Wave ${state.wave}!`, 1300);
         });

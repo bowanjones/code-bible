@@ -25,7 +25,8 @@
 const ExodusEscapeLogic = (() => {
   const CFG = Object.freeze({
     goal: 2000,                           // metres to the far shore
-    startSpeed: 12, maxSpeed: 25, rampEvery: 110,   // m/s, and +1 m/s per rampEvery metres
+    startSpeed: 9, maxSpeed: 25, rampEvery: 90,     // m/s, and +1 m/s per rampEvery metres
+    easyFor: 220,                         // the first stretch: one thing to jump or slide under at a time, nothing to crash into
     jumpV: 10.4, gravity: 28,             // a jump peaks at about 1.9 units (jumpV² / 2g)
     floatH: 1.35,                         // the height of a jewel you have to jump for
     desertEnd: 650, parting: 90,          // the desert ends here; then this many metres while the sea parts
@@ -51,17 +52,23 @@ const ExodusEscapeLogic = (() => {
     { id: 'jewels75', name: 'Treasure of Egypt', desc: 'Gather 75 jewels in one run' }
   ];
 
-  function newState(rng) {
-    return {
+  // opts.from: 'sea' starts on the path through the sea (trying again after being caught there).
+  // opts.ease: a small share to slow things by after repeated losses (ArcadeUtil.ease).
+  function newState(rng, opts) {
+    opts = opts || {};
+    const s = {
       cfg: CFG, rng: rng || Math.random,
       lane: 0, laneX: 0, y: 0, vy: 0, slide: 0,
       dist: 0, speed: CFG.startSpeed, t: 0,
       started: false, over: false, won: false, cause: null,
       obstacles: [], jewels: [], nextRow: 30,
       chase: 0.35, stumbleT: -99, cleanSince: 0,
-      jewelCount: 0, score: 0, jumps: 0, slides: 0, got: {}, zone: 'desert', leaps: 0
+      jewelCount: 0, score: 0, jumps: 0, slides: 0, got: {}, zone: 'desert', leaps: 0, ease: opts.ease || 0
     };
+    if (opts.from === 'sea') { s.zone = 'sea'; s.dist = CFG.desertEnd + CFG.parting + 1; s.cleanSince = s.dist; s.speed = pace(s); }
+    return s;
   }
+  const pace = s => Math.min(CFG.maxSpeed, CFG.startSpeed + s.dist / CFG.rampEvery) * (1 - s.ease);
 
   const onGround = s => s.y <= 0.0001;
   // Which part of the story a point (metres from the start) is in.
@@ -84,7 +91,7 @@ const ExodusEscapeLogic = (() => {
   // A row of things across the three lanes at distance z ahead. Always leaves a way through.
   function spawnRow(s, z) {
     const progress = Math.min(1, s.dist / CFG.goal);
-    const r = s.rng();
+    const r = s.dist + z < CFG.easyFor ? s.rng() * 0.52 : s.rng();
     const lanes = [-1, 0, 1];
     const pick = () => lanes.splice(Math.floor(s.rng() * lanes.length), 1)[0];
     if (r < 0.32) {                                     // one low thing to jump
@@ -122,7 +129,7 @@ const ExodusEscapeLogic = (() => {
     s.stumbleT = s.t;
     s.cleanSince = s.dist;
     s.chase = Math.min(1, s.chase + CFG.chaseStumble);
-    s.speed = Math.max(CFG.startSpeed, s.speed * 0.8);
+    s.speed = Math.max(CFG.startSpeed * (1 - s.ease), s.speed * 0.8);
     ev.push('stumble');
     if (close || s.chase >= 1) { s.over = true; s.cause = 'caught'; ev.push('caught'); }
   }
@@ -140,7 +147,7 @@ const ExodusEscapeLogic = (() => {
     if (s.over || !s.started) return ev;
     s.t += dt;
     // speed ramps up with distance (and recovers after a stumble)
-    const target = Math.min(CFG.maxSpeed, CFG.startSpeed + s.dist / CFG.rampEvery);
+    const target = pace(s);
     s.speed += Math.sign(target - s.speed) * Math.min(Math.abs(target - s.speed), 4 * dt);
     const dz = s.speed * dt;
     s.dist += dz;
@@ -167,7 +174,7 @@ const ExodusEscapeLogic = (() => {
       if (at > CFG.desertEnd - 25 && at < CFG.desertEnd + CFG.parting + 10) { s.nextRow = CFG.desertEnd + CFG.parting + 10 - s.dist; continue; }
       spawnRow(s, s.nextRow);
       s.obstacles.forEach(o => { if (o.zone == null) o.zone = zoneAt(at); });
-      s.nextRow += Math.max(11, 20 - s.dist / 160) + s.rng() * 6 + s.speed * 0.35;
+      s.nextRow += Math.max(11, 24 - s.dist / 120) + s.rng() * 6 + s.speed * 0.35;
     }
     if (s.dist + s.nextRow >= CFG.goal - 30) s.nextRow = Math.max(s.nextRow, CFG.goal - s.dist + 100);
     // what's in your lane right now? (use the lane you're mostly in)
@@ -221,11 +228,12 @@ const ExodusEscapeLogic = (() => {
 
 GameRegistry.register({
   id: 'runner',
+  arcade: true,
   title: 'Exodus Escape',
   sub: "Outrun Pharaoh's chariots",
   mount(container) {
     const L = ExodusEscapeLogic, C = L.CFG;
-    const W = 360, H = 480;
+    const W = 360, H = ArcadeUtil.tallHeight(container, W, 480, 690);
     const ACH_KEY = 'codebible.exodus.achievements';
     const loadAch = () => { try { return JSON.parse(localStorage.getItem(ACH_KEY) || '{}') || {}; } catch (e) { return {}; } };
     const saveAch = a => { try { localStorage.setItem(ACH_KEY, JSON.stringify(a)); } catch (e) { /* storage full or blocked */ } };
@@ -270,8 +278,11 @@ GameRegistry.register({
       achBtn.after(achPanel);
     });
 
-    function reset() {
-      state = L.newState();
+    // Caught in the sea, you try again from where the path through the sea begins.
+    function reset(from) {
+      const level = from === 'sea' ? 'sea' : 'desert';
+      state = L.newState(undefined, { from: level, ease: ArcadeUtil.ease('runner', level) });
+      if (from) state.started = true;
       if (overlay) { overlay.remove(); overlay = null; }
       overShown = false; shown = ''; sparkles = [];
       refreshAchBtn();
@@ -279,6 +290,7 @@ GameRegistry.register({
     }
 
     function updateHud() {
+      achBtn.classList.toggle('playing', state.started && !state.over);
       const key = [Math.floor(state.dist / 5), state.jewelCount, state.over, state.started, state.zone].join('|');
       if (key === shown) return;
       shown = key;
@@ -296,6 +308,8 @@ GameRegistry.register({
       const total = L.total(state);
       const isNewBest = ArcadeUtil.saveScore('runner', total);
       ArcadeUtil.report('runner', state.won ? 'won' : 'lost');
+      const level = state.zone === 'sea' ? 'sea' : 'desert';
+      if (state.won) ArcadeUtil.wonLevel('runner', 'sea'); else ArcadeUtil.lostLevel('runner', level);
       if (isNewBest) best = total;
       const got = L.ACHIEVEMENTS.filter(a => state.got[a.id]).map(a => a.name);
       overlay = ArcadeUtil.showResult(stage, {
@@ -303,7 +317,7 @@ GameRegistry.register({
         title: state.won ? 'You walked on dry land through the sea!' : `Caught after ${Math.floor(state.dist)} m`,
         text: (state.won ? '' : state.cause === 'crash' ? 'You ran into a boulder. Change lanes to go round them. ' : 'The chariots caught up after two stumbles. ') + `${state.jewelCount} jewels.` + (got.length ? ' This run: ' + got.join(', ') + '.' : ''),
         verse: '“But the children of Israel walked upon dry land in the midst of the sea; and the waters were a wall unto them on their right hand, and on their left.” (Exodus 14:29)',
-        button: 'Run again', onRestart: reset,
+        lost: !state.won, button: state.won ? 'Run again' : 'Try again', onRestart: () => reset(state.won ? undefined : level),
         celebrate: state.won ? 'fireworks' : null
       });
     }
@@ -590,14 +604,6 @@ GameRegistry.register({
         ctx.fillText('“The Egyptians pursued after them, all the horses', W / 2, 250);
         ctx.fillText('and chariots of Pharaoh” (Exodus 14:9)', W / 2, 266);
         ctx.textAlign = 'start';
-      } else if (state.zone === 'parting' || (state.zone === 'desert' && state.dist > C.desertEnd - 40)) {
-        ctx.fillStyle = 'rgba(20,30,45,0.78)'; ArcadeUtil.roundRect(ctx, 16, 46, W - 32, 62, 12); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 13px sans-serif';
-        ctx.fillText('The sea before you, the chariots behind…', W / 2, 66);
-        ctx.font = 'italic 12px serif';
-        ctx.fillText('“Moses stretched out his hand over the sea; and the', W / 2, 84);
-        ctx.fillText('LORD caused the sea to go back” (Exodus 14:21)', W / 2, 99);
-        ctx.textAlign = 'start';
       }
     }
 
@@ -629,6 +635,13 @@ GameRegistry.register({
         if (e === 'stumble') {
           ArcadeUtil.toast(stage, 'Stumble! The chariots close in.', 1200);
           if (navigator.vibrate) { try { navigator.vibrate(70); } catch (err) { /* not supported */ } }
+        }
+        if (e === 'zone:parting') {
+          ArcadeUtil.wonLevel('runner', 'desert');
+          ArcadeUtil.verseCard(stage, {
+            kicker: 'The desert is behind you', title: 'The sea parts', button: 'Into the sea',
+            verse: { text: 'Moses stretched out his hand over the sea; and the LORD caused the sea to go back by a strong east wind all that night', ref: 'Exodus 14:21' }
+          });
         }
         if (e === 'zone:sea') ArcadeUtil.toast(stage, 'Into the midst of the sea upon the dry ground! (Exodus 14:22)', 2200);
         if (e === 'leap') burst('#f2c94c');

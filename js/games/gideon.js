@@ -170,6 +170,7 @@ const GideonLogic = (() => {
 
 GameRegistry.register({
   id: 'gideon',
+  arcade: true,
   title: "Gideon's 300",
   sub: 'Choose the 300, then trumpets, pitchers and lamps',
   mount(container) {
@@ -250,7 +251,9 @@ GameRegistry.register({
     function move(i) {
       const res = L.advance(state, i);
       if (res === 'spotted') { ArcadeUtil.toast(stage, 'Spotted! That company slips back. Wait for green.', 1300); if (navigator.vibrate) { try { navigator.vibrate(80); } catch (e) { /* not supported */ } } }
-      if (res === 'placed') { ArcadeUtil.toast(stage, 'A man in the camp told his dream: “a cake of barley bread tumbled into the host of Midian” (7:13). “This is nothing else save the sword of Gideon” (7:14)', 3200); buildPad(); }
+      if (res === 'placed') { buildPad();
+        ArcadeUtil.verseCard(stage, { kicker: 'Round about the camp', title: 'The dream in the camp', verse: { text: 'When Gideon heard the telling of the dream, and the interpretation thereof, that he worshipped, and returned into the host of Israel, and said, Arise', ref: 'Judges 7:15' }, note: 'Watch Gideon’s signals, then do the same.' });
+      }
       updateHud();
     }
 
@@ -487,11 +490,15 @@ GameRegistry.register({
       if (res === 'kept') { ArcadeUtil.toast(stage, `${state.kept * 10} chosen`, 600); if (m) for (let k = 0; k < 6; k++) shards.push({ x: m.x, y: m.y - 10, vx: (Math.random() - 0.5) * 80, vy: -Math.random() * 90, life: 0.5 }); }
       if (res === 'wrong') ArcadeUtil.toast(stage, 'He bowed down on his knees to drink: let him go home.', 1300);
       if (res === 'early') ArcadeUtil.toast(stage, 'Wait to see how he drinks.', 800);
-      if (state.phase === 'sneak') { ArcadeUtil.toast(stage, '“By the three hundred men that lapped will I save you” (Judges 7:7)', 2600); buildPad(); }
       updateHud();
     }
     const unbindPointer = ArcadeUtil.bindPointer(canvas, {
       onDown: p => {
+        if (state.phase === 'sneak') {                                   // tap a company to creep it closer
+          const near = PATHS.map((q, i) => ({ i, d: Math.hypot(q[state.pos[i]].x - p.x, q[state.pos[i]].y - p.y) })).sort((a, b) => a.d - b.d)[0];
+          if (near.d < 44) move(near.i);
+          return;
+        }
         if (state.phase !== 'water') return;
         let near = null, bd = C.tapR;
         state.men.forEach(m => { const d = Math.hypot(m.x - p.x, m.y - p.y); if ((m.state === 'drink' || m.state === 'walk') && d < bd) { bd = d; near = m; } });
@@ -520,7 +527,10 @@ GameRegistry.register({
         if (e === 'your-turn') ArcadeUtil.toast(stage, 'Your turn: do likewise!', 900);
       });
       if (ev.includes('missed')) ArcadeUtil.toast(stage, 'One who lapped went home. Watch for the hand to the mouth!', 1000);
-      if (state.phase !== lastPhase && (state.phase === 'sneak' || lastPhase === 'water')) buildPad();
+      if (state.phase === 'sneak' && lastPhase === 'water') {
+        buildPad();
+        ArcadeUtil.verseCard(stage, { kicker: 'Three hundred chosen', title: 'The same night', verse: { text: 'By the three hundred men that lapped will I save you, and deliver the Midianites into thine hand', ref: 'Judges 7:7' }, note: 'Creep the three companies round the camp, but only while the watchman looks away.' });
+      }
       const dl = L.drinking(state).length; if (cursor >= dl) cursor = Math.max(0, dl - 1);
       updateHud();
       if (state.over && !overShown) { overShown = true; setTimeout(() => { if (state.over && !overlay) showEnd(); }, 300); }

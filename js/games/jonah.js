@@ -47,6 +47,9 @@ const JonahLogic = (() => {
   }
 
   // ---- act 2 ----
+  // The great fish is an oval, drawn 62 px long and 32 px deep from its middle; a few are forgiven.
+  const FISH = { w: 56, h: 27 };
+  const touches = (r, y) => ((r.x - CFG.fishX) / (r.r + FISH.w)) ** 2 + ((r.y - y) / (r.r + FISH.h)) ** 2 < 1;
   function startFish(s) {
     s.act = 'fish'; s.actT = 0;
     s.fish = { y: 240, vy: 0 };
@@ -116,7 +119,7 @@ const JonahLogic = (() => {
       s.rocks.forEach(r => { r.x -= v; });
       s.bubbles.forEach(b => { b.x -= v; });
       s.rocks.forEach(r => {
-        if (!r.hit && f.hurt <= 0 && Math.hypot(r.x - CFG.fishX, r.y - f.y) < r.r + 22) { r.hit = true; f.hurt = 1; s.bumps++; s.score = Math.max(0, s.score - 30); ev.push('bump'); }
+        if (!r.hit && f.hurt <= 0 && touches(r, f.y)) { r.hit = true; f.hurt = 1; s.bumps++; s.score = Math.max(0, s.score - 30); ev.push('bump'); }
       });
       s.bubbles.forEach(b => {
         if (!b.got && Math.hypot(b.x - CFG.fishX, b.y - f.y) < 28) { b.got = true; s.prayers++; s.score += 20; ev.push('prayer'); }
@@ -143,11 +146,12 @@ const JonahLogic = (() => {
     return ev;
   }
 
-  return { CFG, newState, tapCrate, steer, tapPerson, step, startFish, startNineveh };
+  return { CFG, newState, tapCrate, steer, tapPerson, step, startFish, startNineveh, FISH, touches };
 })();
 
 GameRegistry.register({
   id: 'jonah',
+  arcade: true,
   title: 'Jonah',
   sub: 'The storm, the great fish, and Nineveh',
   mount(container) {
@@ -405,7 +409,7 @@ GameRegistry.register({
       },
       onMove: p => { if (dragging && p) L.steer(state, p.y); },
       onUp: () => { dragging = false; L.steer(state, null); }
-    });
+    }, { wide: true });
     function onKey(e) {
       if (ArcadeUtil.typingInField(e) || state.act !== 'fish') return;
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'w' || e.key === 's') { e.preventDefault(); keys[e.key === 'ArrowUp' || e.key === 'w' ? 'u' : 'd'] = e.type === 'keydown'; }
@@ -421,8 +425,15 @@ GameRegistry.register({
       ev.forEach(e => {
         if (e === 'swamped') ArcadeUtil.toast(stage, 'The ship takes on water! The sailors bail. Keep throwing!', 1500);
         if (e === 'calm') ArcadeUtil.toast(stage, 'The ship is lightened!', 1200);
-        if (e === 'fish') { hint.innerHTML = hints.fish; ArcadeUtil.toast(stage, 'A great fish swallowed Jonah (1:17)', 1600); }
-        if (e === 'nineveh') hint.innerHTML = hints.nineveh;
+        if (e === 'fish') {
+          hint.innerHTML = hints.fish; dragging = false;
+          ArcadeUtil.verseCard(stage, { kicker: 'The sea is calm', title: 'The great fish', verse: { text: 'Now the LORD had prepared a great fish to swallow up Jonah. And Jonah was in the belly of the fish three days and three nights', ref: 'Jonah 1:17' }, note: 'Drag to steer the fish round the rocks, and gather Jonah’s prayers.' });
+        }
+        if (e === 'land') dragging = false;
+        if (e === 'nineveh') {
+          hint.innerHTML = hints.nineveh;
+          ArcadeUtil.verseCard(stage, { kicker: 'Dry land', title: 'Nineveh', verse: { text: 'Arise, go unto Nineveh, that great city, and preach unto it the preaching that I bid thee', ref: 'Jonah 3:2' }, note: 'Tap the people to give them God’s message, and find the king.' });
+        }
         if (e === 'prayer') burst(C.fishX + 20, state.fish.y, '#fff3b0');
         if (e === 'bump' && navigator.vibrate) { try { navigator.vibrate(50); } catch (err) { /* not supported */ } }
       });

@@ -28,12 +28,13 @@ const JordanCrossingLogic = (() => {
     riverStart: { x: 4, y: 11 },         // act 1: the near bank, below the mountain
     spies: 2,
     stonesToWin: 12,
-    dayLength: 150,                      // seconds the water stays heaped up
+    dayLength: 180,                      // seconds the water stays heaped up
     warnAt: 0.3,                         // the water starts visibly returning in the last 30%
     hopTime: 0.12,
     bumpPause: 0.9, placePause: 0.45, sweptPause: 1.1,
-    partTime: 4, memorialTime: 4.5,
-    halfW: 0.3                           // the carrier's half width, in cells
+    partTime: 1.5, memorialTime: 2.5,
+    cell: 40,                            // pixels per cell (the sizes below are in pixels, as drawn)
+    halfW: 6 / 40                        // half the carrier's width: his robe is 18 px wide, and 3 px each side is forgiven
   });
   // Act 2 rows from the top: 0 Gilgal, 1 the camp's edge, 2-4 roads, 5 the riverbank,
   // 6-8 roads, 9 the edge of the riverbed, 10 the riverbed, 11 the priests and the ark.
@@ -62,6 +63,21 @@ const JordanCrossingLogic = (() => {
     { kind: 'logs', dir: 1, speed: 1.15, len: 2, gap: 2.2 },
     null, null
   ];
+  // How far each thing on the road really reaches, as it is drawn: from `l` to `r` pixels after its
+  // own x, for something `len` cells long going in direction `dir`. The drawing below places the
+  // sheep and people by the same numbers (STEP, FIRST), so what you see is what bumps you.
+  const FIRST = 10, STEP = 19, GRACE = 2;       // GRACE: pixels of forgiveness at each end
+  function shape(kind, len, dir) {
+    const last = FIRST + (len * 2 - 1) * STEP, w = len * CFG.cell;
+    if (kind === 'herd') return dir > 0 ? { l: FIRST - 11, r: last + 13 } : { l: FIRST - 13, r: last + 10 };
+    if (kind === 'crowd') return { l: FIRST - 6, r: last + 6 };
+    return dir > 0 ? { l: 2, r: w + 1 } : { l: -1, r: w - 2 };                 // an ox and its cart
+  }
+  // The part of the road (in cells) that bumps the carrier.
+  function solid(lane, it) {
+    const b = shape(lane.kind, it.len, lane.dir);
+    return { l: it.x + (b.l + GRACE) / CFG.cell, r: it.x + (b.r - GRACE) / CFG.cell };
+  }
   const SPAN = CFG.COLS + 6;            // things wrap round a loop a little wider than the field
 
   function fill(def, s, mult) {
@@ -75,12 +91,12 @@ const JordanCrossingLogic = (() => {
   }
 
   function makeLanes(s) {
-    const mult = 1 + Math.floor(s.stones / 4) * 0.18;
+    const mult = (0.8 + Math.floor(s.stones / 4) * 0.2) * (1 - (s.ease || 0));    // gentle for the first four stones
     s.lanes = LANES.map((def, row) => def ? Object.assign(fill(def, s, mult), { row }) : null);
   }
 
   function makeRiver(s) {
-    const mult = 1 + s.spies * 0.15;
+    const mult = 0.75 + s.spies * 0.2;                                             // the first spy has the easier crossing
     s.river = RIVER.map((def, row) => {
       if (!def) return null;
       if (def.kind === 'logs') return Object.assign(fill(def, s, mult), { row });
@@ -90,8 +106,9 @@ const JordanCrossingLogic = (() => {
     });
   }
 
-  function newState(rng) {
+  function newState(rng, ease) {
     const s = {
+      ease: ease || 0,
       cfg: CFG, rng: rng || Math.random, act: 'river', actT: 0,
       spies: 0, stones: 0, score: 0, carrying: false,
       px: CFG.riverStart.x, py: CFG.riverStart.y, best: CFG.riverStart.y,
@@ -182,7 +199,7 @@ const JordanCrossingLogic = (() => {
 
   function hitAt(lane, x) {
     const cx = x + 0.5;
-    return lane.items.find(it => cx + CFG.halfW > it.x && cx - CFG.halfW < it.x + it.len);
+    return lane.items.find(it => { const b = solid(lane, it); return cx + CFG.halfW > b.l && cx - CFG.halfW < b.r; });
   }
 
   function moveItems(lane, dt) {
@@ -237,8 +254,10 @@ const JordanCrossingLogic = (() => {
       if (s.pause <= 0) { s.pause = 0; backToArk(s); ev.push('pickup'); }
       return ev;
     }
-    const lane = s.lanes[s.py];
-    if (lane && hitAt(lane, s.px)) {
+    // in the first half of a step he is still where he was
+    const from = s.hop && s.hop.t < CFG.hopTime / 2 ? s.hop : null;
+    const lane = s.lanes[from ? from.fy : s.py];
+    if (lane && hitAt(lane, from ? from.fx : s.px)) {
       s.bumps++;
       s.carrying = false;
       s.cause = lane.kind;
@@ -254,14 +273,15 @@ const JordanCrossingLogic = (() => {
     const lane = s.lanes[row];
     if (!lane) return true;
     const cx = x + 0.5, m = CFG.halfW + (margin == null ? 0.45 : margin);
-    return !lane.items.some(it => cx + m > it.x && cx - m < it.x + it.len);
+    return !lane.items.some(it => { const b = solid(lane, it); return cx + m > b.l && cx - m < b.r; });
   }
 
-  return { CFG, LANES, RIVER, SPAN, newState, startCarry, hop, step, safeAt, supported, waterBack };
+  return { CFG, LANES, RIVER, SPAN, newState, startCarry, hop, step, safeAt, supported, waterBack, shape, solid, FIRST, STEP, GRACE };
 })();
 
 GameRegistry.register({
   id: 'frogger',
+  arcade: true,
   title: 'Jordan Crossing',
   sub: 'Cross the flood, then carry 12 stones to Gilgal',
   mount(container) {
@@ -279,7 +299,7 @@ GameRegistry.register({
 
     const hud = ArcadeUtil.makeHud();
     const canvas = ArcadeUtil.makeCanvas(W, H, { hidpi: true });
-    const ctx = ArcadeUtil.context(canvas);
+    let ctx = ArcadeUtil.context(canvas);
     const stage = ArcadeUtil.makeStage(canvas);
     const dpad = ArcadeUtil.makeDpad(d => doHop(d));
     dpad.classList.add('compact');
@@ -293,7 +313,7 @@ GameRegistry.register({
 
     // A lost day of carrying starts again with the carrying (the spies are already home).
     function reset(toCarry) {
-      state = L.newState();
+      state = L.newState(undefined, ArcadeUtil.ease('frogger', 'carry'));
       if (toCarry === true) L.startCarry(state);
       if (overlay) { overlay.remove(); overlay = null; }
       overShown = false; shown = ''; sparks = []; dust = [];
@@ -320,8 +340,15 @@ GameRegistry.register({
         for (let i = 0; i < 16; i++) sparks.push({ x: cx, y: CELL * 0.6, vx: (Math.random() - 0.5) * 140, vy: -Math.random() * 130, life: 0.8 });
         if (state.stones === 6) ArcadeUtil.toast(stage, 'Six stones: half the tribes!', 1400);
       }
-      if (ev.includes('faster')) ArcadeUtil.toast(stage, 'The roads get busier!', 1400);
-      if (ev.includes('spy') && state.act === 'river') ArcadeUtil.toast(stage, 'One spy is home! Now the other.', 1400);
+      if (ev.includes('faster')) {
+        ArcadeUtil.wonLevel('frogger', 'carry');
+        ArcadeUtil.verseCard(stage, state.stones === 4
+          ? { kicker: 'Four stones at Gilgal', title: 'A sign among you', note: 'The roads get busier now.', verse: { text: 'That this may be a sign among you, that when your children ask their fathers in time to come, saying, What mean ye by these stones?', ref: 'Joshua 4:6' } }
+          : { kicker: 'Eight stones at Gilgal', title: 'A memorial for ever', note: 'Four more, on the busiest roads.', verse: { text: 'The waters of Jordan were cut off: and these stones shall be for a memorial unto the children of Israel for ever', ref: 'Joshua 4:7' } });
+      }
+      if (ev.includes('memorial')) ArcadeUtil.verseCard(stage, { kicker: 'Twelve stones', title: 'What mean these stones?', verse: { text: 'Then ye shall let your children know, saying, Israel came over this Jordan on dry land', ref: 'Joshua 4:22' } });
+      if (ev.includes('parting')) ArcadeUtil.verseCard(stage, { kicker: 'Both spies are home', title: 'The waters stand up', note: 'Now carry twelve stones up to Gilgal, one at a time.', verse: { text: 'The waters which came down from above stood and rose up upon an heap', ref: 'Joshua 3:16' } });
+      if (ev.includes('spy') && state.act === 'river') ArcadeUtil.verseCard(stage, { kicker: 'One spy is home', title: 'Now the other', verse: { text: 'Truly the LORD hath delivered into our hands all the land', ref: 'Joshua 2:24' } });
       if (ev.includes('spy') || ev.includes('stone')) {
         const cx = (Math.round(state.px) + 0.5) * CELL;
         for (let i = 0; i < 12; i++) sparks.push({ x: cx, y: CELL * 0.6, vx: (Math.random() - 0.5) * 140, vy: -Math.random() * 130, life: 0.8 });
@@ -332,6 +359,7 @@ GameRegistry.register({
     function showEnd() {
       const isNewBest = ArcadeUtil.saveScore('frogger', state.score);
       ArcadeUtil.report('frogger', state.won ? 'won' : 'lost');
+      if (!state.won) ArcadeUtil.lostLevel('frogger', 'carry');
       if (isNewBest) best = state.score;
       overlay = ArcadeUtil.showResult(stage, {
         game: 'Jordan Crossing', score: state.score, isNewBest, best,
@@ -340,7 +368,7 @@ GameRegistry.register({
         verse: state.won
           ? '“And those twelve stones, which they took out of Jordan, did Joshua pitch in Gilgal.” (Joshua 4:20)'
           : '“The waters of Jordan returned unto their place, and flowed over all his banks, as they did before.” (Joshua 4:18)',
-        button: state.won ? 'Play again' : 'Carry again', onRestart: () => reset(!state.won && state.act === 'carry'),
+        lost: !state.won, button: state.won ? 'Play again' : 'Try again', onRestart: () => reset(!state.won && state.act === 'carry'),
         celebrate: state.won ? 'confetti' : null
       });
     }
@@ -461,7 +489,7 @@ GameRegistry.register({
     function drawHerd(it, r, now) {
       const y = rowY(r);
       for (let i = 0; i < it.len * 2; i++) {
-        const sx = it.x * CELL + 10 + i * 19, sy = y + 14 + (i % 2) * 10 + Math.sin(now / 140 + i) * 1.2;
+        const sx = it.x * CELL + L.FIRST + i * L.STEP, sy = y + 14 + (i % 2) * 10 + Math.sin(now / 140 + i) * 1.2;
         ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.beginPath(); ctx.ellipse(sx, sy + 8, 10, 3, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#f7f3ea';
         ctx.beginPath(); ctx.arc(sx - 5, sy, 6, 0, Math.PI * 2); ctx.arc(sx + 3, sy - 1, 7, 0, Math.PI * 2); ctx.arc(sx, sy + 3, 6, 0, Math.PI * 2); ctx.fill();
@@ -475,13 +503,13 @@ GameRegistry.register({
       const y = rowY(r);
       const robes = ['#7c3f58', '#3f6a8f', '#5d7a3c', '#a5652e', '#6b5a8a'];
       for (let i = 0; i < it.len * 2; i++) {
-        const px = it.x * CELL + 10 + i * 19, py = y + 12 + (i % 2) * 6;
+        const px = it.x * CELL + L.FIRST + i * L.STEP, py = y + 12 + (i % 2) * 6;
         const step = Math.sin(now / 110 + i * 1.7) * 2;
         ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.beginPath(); ctx.ellipse(px, py + 20, 7, 2.5, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = robes[(i + it.look) % robes.length]; ArcadeUtil.roundRect(ctx, px - 6, py + 2, 12, 16 + step * 0.2, 4); ctx.fill();
         ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(px, py - 1, 5, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#efe6d2'; ctx.beginPath(); ctx.arc(px, py - 2.5, 5.3, Math.PI, 0); ctx.fill();
-        if ((i + it.look) % 3 === 0) { ctx.fillStyle = '#b8894f'; ArcadeUtil.roundRect(ctx, px + 4, py + 4, 7, 7, 2); ctx.fill(); }   // a bundle
+        if ((i + it.look) % 3 === 0) { ctx.fillStyle = '#b8894f'; ArcadeUtil.roundRect(ctx, px - 3.5, py + 6, 7, 7, 2); ctx.fill(); }   // a bundle
       }
     }
 
@@ -622,10 +650,6 @@ GameRegistry.register({
       if (state.act === 'parting') {
         const k = Math.min(1, state.actT / 1.5);
         ctx.fillStyle = `rgba(47,120,168,${0.7 * (1 - k)})`; ctx.fillRect(0, rowY(5), W, rowY(12) - rowY(5));
-        storyBox(['The waters stand up', '“The waters which came down from above stood and', 'rose up upon an heap” (Joshua 3:16)', 'Now carry twelve stones up to Gilgal.'], 150);
-      }
-      if (state.act === 'memorial') {
-        storyBox(['Twelve stones at Gilgal', '“What mean these stones?” ... “Israel came over', 'this Jordan on dry land” (Joshua 4:21-22)'], 150);
       }
     }
 
@@ -653,8 +677,8 @@ GameRegistry.register({
       drawSparks(dt);
       // the day's time, along the bottom
       const frac = state.time / C.dayLength;
-      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, H - 5, W, 5);
-      ctx.fillStyle = frac < C.warnAt ? '#2f7fb5' : '#e5b53a'; ctx.fillRect(0, H - 5, W * frac, 5);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(8, H - 12, W - 16, 5);
+      ctx.fillStyle = frac < C.warnAt ? '#2f7fb5' : '#e5b53a'; ctx.fillRect(8, H - 12, (W - 16) * frac, 5);
       if (!state.started && !state.over && state.act === 'carry') {
         ctx.fillStyle = 'rgba(20,30,45,0.78)'; ArcadeUtil.roundRect(ctx, W / 2 - 140, H / 2 - 34, 280, 60, 12); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center';
@@ -702,6 +726,21 @@ GameRegistry.register({
       unmount() { stopLoop(); unbindSwipe(); unfit(); window.removeEventListener('keydown', onKey); },
       _state: () => state,
       _hop: doHop,
+      // For the tests: draw one thing on its own, with the box the rules use for it (in pixels).
+      _sprites(c2) {
+        const keep = ctx, lanes = state.lanes, out = [];
+        ctx = c2;
+        const one = (kind, len, dir) => ({ name: `${kind} ${len} ${dir > 0 ? 'right' : 'left'}`, draw() {
+          const lane = { kind, dir, items: [] }, it = { x: 1, len, look: 1 };
+          state.lanes = [lane];
+          (kind === 'cart' ? drawCart : kind === 'herd' ? drawHerd : drawCrowd)(it, 0, 0);
+          state.lanes = lanes;
+          const b = L.solid(lane, it);
+          return { l: b.l * CELL, r: b.r * CELL };
+        } });
+        L.LANES.filter(Boolean).forEach(d => out.push(one(d.kind, d.len, d.dir), one(d.kind, d.len, -d.dir)));
+        return { list: out, done() { ctx = keep; } };
+      },
       _carry: () => { L.startCarry(state); hint.innerHTML = HINTS.carry; updateHud(); }
     };
   }

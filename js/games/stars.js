@@ -118,6 +118,7 @@ const StarsLogic = (() => {
 
 GameRegistry.register({
   id: 'stars',
+  arcade: true,
   title: 'Count the Stars',
   sub: 'Number the stars with Abram (Genesis 15)',
   mount(container) {
@@ -186,7 +187,7 @@ GameRegistry.register({
         title: `You counted ${state.counted} stars, and the sky still has more than anyone can number.`,
         text: `Best streak ${state.bestStreak}` + (avg ? ` • average ${avg.toFixed(2)}s a star` : '') + (state.caught ? ` • ${state.caught} shooting star${state.caught === 1 ? '' : 's'}` : '') + '. God promised Abram children as many as the stars.',
         verse: '“Tell the stars, if thou be able to number them: and he said unto him, So shall thy seed be.” (Genesis 15:5)',
-        button: 'Another night', onRestart: reset,
+        button: 'Another night', onRestart: () => { reset(); clearPanel(); L.start(state); refresh(); },
         celebrate: 'stars'
       });
     }

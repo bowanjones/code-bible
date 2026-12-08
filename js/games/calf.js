@@ -135,6 +135,7 @@ const CalfLogic = (() => {
 
 GameRegistry.register({
   id: 'calf',
+  arcade: true,
   title: 'The Golden Calf',
   sub: 'The broken tables, and the new ones (Exodus 32–34)',
   mount(container) {
@@ -400,8 +401,8 @@ GameRegistry.register({
       if (r === 'tablet') ArcadeUtil.toast(stage, 'One table hewn. Now the second.', 1300);
     }
     function afterAct(before) {
-      if (before === 'calf') ArcadeUtil.toast(stage, 'Ground to powder (32:20). Then the LORD said: hew two new tables.', 2200);
-      if (before === 'hew') ArcadeUtil.toast(stage, 'Two tables of stone, like unto the first (34:4)', 1800);
+      if (before === 'calf') ArcadeUtil.verseCard(stage, { kicker: 'Ground to powder', title: 'Two new tables', verse: { text: 'Hew thee two tables of stone like unto the first: and I will write upon these tables the words that were in the first tables, which thou brakest', ref: 'Exodus 34:1' }, note: 'Trace the outline with the chisel.' });
+      if (before === 'hew') ArcadeUtil.verseCard(stage, { kicker: 'Two tables of stone', title: 'Up the mount again', verse: { text: 'Moses rose up early in the morning, and went up unto mount Sinai, as the LORD had commanded him, and took in his hand the two tables of stone', ref: 'Exodus 34:4' }, note: 'Put the ten commandments in order.' });
     }
     function onKey(e) {
       if (ArcadeUtil.typingInField(e)) return;
