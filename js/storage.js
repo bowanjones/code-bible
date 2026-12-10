@@ -10,7 +10,7 @@ const STORE_KEY = 'bible-companion-v1';
 const RESET_PARTS = {
   reading: { label: 'Chapters I\u2019ve read', fields: ['progress', 'readOn', 'booksFinished'], empty: () => ({ progress: {}, readOn: {}, booksFinished: {} }) },
   story: { label: 'Story progress', fields: ['storyProgress'], empty: () => ({ storyProgress: { completedBeats: {} } }) },
-  notes: { label: 'Notes and devotionals', fields: ['notes', 'verseNotes', 'devotionals'], empty: () => ({ notes: {}, verseNotes: {}, devotionals: {} }) },
+  notes: { label: 'Notes and devotionals', fields: ['notes', 'verseNotes', 'devotionals', 'freeNotes', 'highlights', 'savedVerses'], empty: () => ({ notes: {}, verseNotes: {}, devotionals: {}, freeNotes: {}, highlights: {}, savedVerses: { sections: {}, items: {} } }) },
   games: { label: 'Game high scores and journeys', fields: ['highScores', 'journeys'], empty: () => ({ highScores: {}, journeys: {} }) }
 };
 
@@ -180,8 +180,8 @@ const Storage = {
   },
 
   // ---------- Verse-anchored notes ----------
-  // Each entry: { id, verses: [1,2,...], text, createdAt, updatedAt? }
-  addVerseNote(book, chapter, verses, text) {
+  // Each entry: { id, verses: [1,2,...], text, color?, createdAt, updatedAt? }
+  addVerseNote(book, chapter, verses, text, color) {
     const k = this.key(book, chapter);
     if (!this.state.verseNotes[k]) this.state.verseNotes[k] = [];
     const note = {
@@ -190,16 +190,27 @@ const Storage = {
       text,
       createdAt: Date.now()
     };
+    if (color) { note.color = color; note.colorAt = note.createdAt; }
     this.state.verseNotes[k].push(note);
     this.countNote();
     this.save();
     return note;
   },
 
-  updateVerseNote(book, chapter, id, text) {
+  // changes: the new text, or any of { text, verses, color }.
+  updateVerseNote(book, chapter, id, changes) {
     const arr = this.state.verseNotes[this.key(book, chapter)] || [];
     const note = arr.find(n => n.id === id);
-    if (note) { note.text = text; note.updatedAt = Date.now(); this.save(); }
+    if (!note) return note;
+    if (typeof changes === 'string') changes = { text: changes };
+    if (typeof changes.text === 'string') note.text = changes.text;
+    if (Array.isArray(changes.verses) && changes.verses.length) note.verses = changes.verses.slice().sort((a, b) => a - b);
+    if ('color' in changes && (changes.color || null) !== (note.color || null)) {
+      note.colorAt = Date.now();
+      if (changes.color) note.color = changes.color; else delete note.color;
+    }
+    note.updatedAt = Date.now();
+    this.save();
     return note;
   },
 
@@ -221,6 +232,115 @@ const Storage = {
       (this.state.verseNotes[k] || []).forEach(n => out.push(Object.assign({ chapterKey: k }, n)));
     });
     return out;
+  },
+
+  // ---------- Notes of your own (not tied to a chapter) ----------
+  // state.freeNotes: id -> { id, title, text, color?, createdAt, updatedAt }. A deleted one stays as
+  // { id, removed, updatedAt }, so another device that still has it can't bring it back.
+  newId(prefix) { return prefix + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); },
+
+  saveFreeNote(note) {
+    const all = this.state.freeNotes || (this.state.freeNotes = {});
+    const now = Date.now(), old = note.id && all[note.id];
+    const id = note.id || this.newId('f');
+    if (!old) this.countNote();
+    all[id] = { id, title: (note.title || '').trim(), text: note.text || '', createdAt: (old && old.createdAt) || now, updatedAt: now };
+    if (note.color) all[id].color = note.color;
+    this.save();
+    return all[id];
+  },
+  getFreeNote(id) { const n = (this.state.freeNotes || {})[id]; return n && !n.removed ? n : null; },
+  deleteFreeNote(id) {
+    if (!this.getFreeNote(id)) return;
+    this.state.freeNotes[id] = { id, removed: true, updatedAt: Date.now() };
+    this.save();
+  },
+  allFreeNotes() { return Object.values(this.state.freeNotes || {}).filter(n => n && !n.removed).sort((a, b) => b.updatedAt - a.updatedAt); },
+
+  // ---------- Highlighted verses ----------
+  // state.highlights: "Luke-1" -> { 5: { c: 'blue', at } }. c is null once it's been taken off.
+  setHighlight(book, chapter, verses, color) {
+    const all = this.state.highlights || (this.state.highlights = {});
+    const k = this.key(book, chapter), row = all[k] || (all[k] = {});
+    verses.forEach(v => { row[v] = { c: color || null, at: Date.now() }; });
+    this.save();
+  },
+  // verse -> colour: its highlight or the colour of a note on it, whichever was chosen last.
+  verseColors(book, chapter) {
+    const last = {}, out = {};
+    const take = (v, c, at) => { if (!last[v] || at >= last[v].at) last[v] = { c, at }; };
+    this.getVerseNotes(book, chapter).forEach(n => { if (n.color) n.verses.forEach(v => take(v, n.color, n.colorAt || n.createdAt || 0)); });
+    Object.entries((this.state.highlights || {})[this.key(book, chapter)] || {}).forEach(([v, h]) => { if (h) take(v, h.c, h.at || 0); });
+    Object.keys(last).forEach(v => { if (last[v].c) out[v] = last[v].c; });
+    return out;
+  },
+
+  // ---------- Saved verses, in sections you name ----------
+  // state.savedVerses: { sections: id -> { id, name, createdAt, updatedAt, removed? },
+  //                      items: id -> { id, section, book, chapter, verses, createdAt, updatedAt, removed? } }
+  savedStore() {
+    const s = this.state.savedVerses || (this.state.savedVerses = { sections: {}, items: {} });
+    s.sections = s.sections || {}; s.items = s.items || {};
+    return s;
+  },
+  savedSections() { return Object.values((this.state.savedVerses || {}).sections || {}).filter(s => !s.removed).sort((a, b) => a.createdAt - b.createdAt); },
+  savedItems(section) {
+    const at = b => (typeof BOOKS === 'undefined' ? 0 : BOOKS.findIndex(x => x[0] === b));
+    return Object.values((this.state.savedVerses || {}).items || {}).filter(i => !i.removed && i.section === section)
+      .sort((a, b) => (at(a.book) - at(b.book)) || (a.chapter - b.chapter) || (a.verses[0] - b.verses[0]));
+  },
+  addSavedSection(name) {
+    const clean = String(name || '').trim().slice(0, 60);
+    if (!clean) return null;
+    const same = this.savedSections().find(s => s.name.toLowerCase() === clean.toLowerCase());
+    if (same) return same;
+    const now = Date.now(), id = this.newId('s');
+    const section = this.savedStore().sections[id] = { id, name: clean, createdAt: now, updatedAt: now };
+    this.save();
+    return section;
+  },
+  renameSavedSection(id, name) {
+    const s = this.savedStore().sections[id], clean = String(name || '').trim().slice(0, 60);
+    if (!s || s.removed || !clean) return;
+    s.name = clean; s.updatedAt = Date.now();
+    this.save();
+  },
+  removeSavedSection(id) {
+    const store = this.savedStore(), now = Date.now();
+    if (!store.sections[id]) return;
+    store.sections[id] = { id, removed: true, updatedAt: now };
+    Object.values(store.items).forEach(i => { if (i.section === id) store.items[i.id] = { id: i.id, removed: true, updatedAt: now }; });
+    this.save();
+  },
+  // Which of these verses a section already holds.
+  savedIn(section, book, chapter) {
+    const has = new Set();
+    this.savedItems(section).filter(i => i.book === book && i.chapter === chapter).forEach(i => i.verses.forEach(v => has.add(v)));
+    return has;
+  },
+  // Add verses to a section (or take them out). The section's verses from one chapter are kept as
+  // one entry per unbroken run, so adding verse 8 to 5-7 makes 5-8 rather than a second entry.
+  changeSaved(section, book, chapter, verses, add) {
+    const store = this.savedStore();
+    if (!store.sections[section] || store.sections[section].removed) return;
+    const has = this.savedIn(section, book, chapter);
+    verses.forEach(v => { if (add) has.add(v); else has.delete(v); });
+    const runs = [];
+    [...has].sort((a, b) => a - b).forEach(v => {
+      const last = runs[runs.length - 1];
+      if (last && v === last[last.length - 1] + 1) last.push(v); else runs.push([v]);
+    });
+    const now = Date.now();
+    const old = this.savedItems(section).filter(i => i.book === book && i.chapter === chapter);
+    runs.forEach(run => {
+      const i = old.findIndex(o => o.verses.some(v => run.includes(v)));
+      const keep = i >= 0 ? old.splice(i, 1)[0] : null;
+      if (keep && keep.verses.join() === run.join()) return;
+      const id = keep ? keep.id : this.newId('v');
+      store.items[id] = { id, section, book, chapter, verses: run, createdAt: keep ? keep.createdAt : now, updatedAt: now };
+    });
+    old.forEach(o => { store.items[o.id] = { id: o.id, removed: true, updatedAt: now }; });
+    this.save();
   },
 
   // ---------- Devotional entries ----------

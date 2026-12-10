@@ -74,7 +74,7 @@ const NotesPdf = (() => {
     return lines.length ? lines : [''];
   }
 
-  const plainInline = s => String(s).replace(/\*\*([^*]+)\*\*/g, '$1').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1$2');
+  const plainInline = s => String(s).replace(/\{(?:gold|orange|red|purple|blue|green):([^{}\n]+)\}/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1$2');
 
   // NoteFormat text -> blocks to lay out.
   function blocks(text) {

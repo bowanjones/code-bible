@@ -31,46 +31,48 @@ const VerseNotes = {
   // still stored against the real verse numbers, chapter-wide.
   renderScripture(container, book, chapter, verseRange) {
     this.reset(book, chapter);
+    this.container = container;
     container.innerHTML = `<div class="bible-load-state">Loading ${book} ${chapter}&hellip;</div>`;
     Bible.fetchChapter(book, chapter)
       .then(data => {
+        if (this.container !== container || this.currentBook !== book || this.currentChapter !== chapter) return;   // moved on while it loaded
         this.currentTexts = {};
         data.verses.forEach(v => { this.currentTexts[v.verse] = v.text.trim(); });
-        const notedVerses = new Set();
-        Storage.getVerseNotes(book, chapter).forEach(n => n.verses.forEach(v => notedVerses.add(v)));
         const versesToShow = verseRange
           ? data.verses.filter(v => v.verse >= verseRange[0] && v.verse <= verseRange[1])
           : data.verses;
         const versesHtml = versesToShow.map(v => {
           const safe = Bible.escapeHtml(v.text.trim());
-          const noted = notedVerses.has(v.verse) ? ' has-note' : '';
-          const icon = notedVerses.has(v.verse)
-            ? `<button type="button" class="verse-note-icon" data-verse="${v.verse}" title="View note">&#9998;</button>`
-            : '';
-          return `<span class="verse${noted}" data-verse="${v.verse}">${icon}<span class="verse-number">${v.verse}</span>${safe} </span>`;
+          return `<span class="verse" data-verse="${v.verse}"><span class="verse-number">${v.verse}</span>${safe} </span>`;
         }).join('');
         container.innerHTML = `
           <div class="listen-bar"></div>
           <div class="bible-text" id="bibleTextVerses">${versesHtml}</div>
-          <p class="hint" id="bibleSourceHint">Source: ${data.copyright}. Tap a verse to select it, tap more to extend the selection, then tap + to attach a note to it, or &ldquo;Add to notes&rdquo; to quote it in your chapter notes. <button type="button" class="link-btn" id="studyHelpOpen">Study help &rsaquo;</button></p>
+          <p class="hint" id="bibleSourceHint">Source: ${data.copyright}. Tap a verse to select it, and tap more to add them. Then color them, save them, or tap + to write a note. <button type="button" class="link-btn" id="studyHelpOpen">Study help &rsaquo;</button></p>
           <div class="note-fab-bar" id="noteFabBar" style="display:none;">
-            <span class="note-fab-label" id="noteFabLabel"></span>
+            <span class="note-fab-top"><button type="button" class="note-fab-x" id="noteFabClear" title="Cancel selection" aria-label="Cancel selection">&times;</button>
+              <span class="note-fab-label" id="noteFabLabel"></span>${colorDots(undefined, 'Highlight color')}</span>
             <span class="note-fab-actions">
               <button class="note-fab-quote" id="noteFabShare" type="button" title="Share the selected verses as a picture">Share</button>
               <button class="note-fab-quote" id="noteFabLookup" type="button" title="Look up the selected verses, or ask a question">Look up</button>
+              <button class="note-fab-quote" id="noteFabSave" type="button" title="Keep the selected verses in a section of saved verses">Save</button>
+              <button class="note-fab-quote" id="noteFabCompare" type="button" title="Read the selected verses next to another passage">Compare</button>
               <button class="note-fab-quote" id="noteFabQuote" type="button" title="Quote the selected verses in your chapter notes">Add to notes</button>
               <button class="note-fab" id="noteFabBtn" type="button" title="Attach a note to the selected verses">+</button>
             </span>
           </div>
           <div class="note-composer" id="noteComposer" style="display:none;">
-            <label class="field-label">New note</label>
+            <label class="field-label" id="noteComposerLabel" for="noteComposerText">New note</label>
+            <div class="nf-toolbar">${NoteTools.html()}</div>
             <textarea id="noteComposerText" placeholder="What do you want to remember about this?"></textarea>
+            <div class="ne-color"><span>Color for this note and its verses</span><span id="noteComposerDots"></span></div>
             <div class="note-composer-actions">
               <button class="secondary-btn" id="noteComposerCancel" type="button">Cancel</button>
               <button class="primary-btn" id="noteComposerSave" type="button">Save note</button>
             </div>
           </div>`;
         this.bindVerses(container);
+        this.paintVerses(container);
         if (typeof ReadAloud !== 'undefined') ReadAloud.mount(container, book);
         const focus = typeof takeVerseFocus === 'function' ? takeVerseFocus(book, chapter) : null;
         const target = focus && container.querySelector(`.verse[data-verse="${focus}"]`);
@@ -100,13 +102,20 @@ const VerseNotes = {
         this.updateFab(container);
       };
     });
-    container.querySelectorAll('.verse-note-icon').forEach(icon => {
-      icon.onclick = (e) => {
-        e.stopPropagation();
-        this.toggleNotePopover(container, icon, this.currentBook, this.currentChapter, parseInt(icon.dataset.verse, 10));
+    this.updateFab(container);
+    const picked = () => Array.from(this.selection).sort((a, b) => a - b);
+    container.querySelector('#noteFabClear').onclick = () => this.clearSelection(container);
+    container.querySelectorAll('#noteFabBar [data-color]').forEach(b => {
+      b.onclick = () => {
+        Storage.setHighlight(this.currentBook, this.currentChapter, picked(), b.dataset.color || null);
+        this.paintVerses(container);
+        this.clearSelection(container);
       };
     });
-    this.updateFab(container);
+    container.querySelector('#noteFabSave').onclick = () => SavedVerses.openFor(this.currentBook, this.currentChapter, picked());
+    container.querySelector('#noteFabCompare').onclick = () => Compare.fromSelection(this.currentBook, this.currentChapter, picked());
+    const ta = container.querySelector('#noteComposerText');
+    NoteTools.bind(container.querySelector('#noteComposer'), ta, () => {}, () => ({ book: this.currentBook, chapter: this.currentChapter }));
     const fabBtn = container.querySelector('#noteFabBtn');
     if (fabBtn) fabBtn.onclick = () => this.openComposer(container);
     const helpBtn = container.querySelector('#studyHelpOpen');
@@ -127,14 +136,42 @@ const VerseNotes = {
     if (quoteBtn) quoteBtn.onclick = () => {
       const verses = Array.from(this.selection).sort((a, b) => a - b);
       if (!this.addVersesToNotes(verses)) return;
-      verses.forEach(v => { const el = container.querySelector(`.verse[data-verse="${v}"]`); if (el) el.classList.remove('selected'); });
-      this.selection.clear();
-      this.updateFab(container);
+      this.clearSelection(container);
     };
     const cancelBtn = container.querySelector('#noteComposerCancel');
     if (cancelBtn) cancelBtn.onclick = () => { this.closeComposer(container); this.updateFab(container); };
     const saveBtn = container.querySelector('#noteComposerSave');
     if (saveBtn) saveBtn.onclick = () => this.saveComposer(container);
+  },
+
+  clearSelection(container) {
+    container.querySelectorAll('.verse.selected').forEach(el => el.classList.remove('selected'));
+    this.selection.clear();
+    this.updateFab(container);
+  },
+
+  // Marks on the page: each verse's color, and a pencil on every verse with a note.
+  paintVerses(container) {
+    const noted = new Set(), colors = Storage.verseColors(this.currentBook, this.currentChapter);
+    Storage.getVerseNotes(this.currentBook, this.currentChapter).forEach(n => n.verses.forEach(v => noted.add(v)));
+    container.querySelectorAll('.verse').forEach(el => {
+      const v = Number(el.dataset.verse), icon = el.querySelector('.verse-note-icon');
+      NoteFormat.COLORS.forEach(c => el.classList.toggle('hl-' + c, colors[v] === c));
+      el.classList.toggle('has-note', noted.has(v));
+      if (icon && !noted.has(v)) icon.remove();
+      if (!icon && noted.has(v)) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'verse-note-icon'; b.dataset.verse = v; b.title = 'View note'; b.innerHTML = '&#9998;';
+        b.onclick = e => { e.stopPropagation(); this.toggleNotePopover(container, b, this.currentBook, this.currentChapter, v); };
+        el.insertBefore(b, el.firstChild);
+      }
+    });
+  },
+
+  // A note was changed somewhere else (the editor): bring what's on screen up to date.
+  refresh() {
+    if (this.container && this.container.isConnected) this.paintVerses(this.container);
+    if (this.panel && this.panel.container.isConnected && this.panel.container.querySelector('#verseNotesList')) this.drawVerseNotes(this.panel.container, this.panel.book, this.panel.chapter);
   },
 
   // ---------- Pencil icon on already-noted verses: quick-view popover ----------
@@ -151,7 +188,11 @@ const VerseNotes = {
     const pop = document.createElement('div');
     pop.className = 'note-popover';
     pop.dataset.verse = verseNum;
-    pop.innerHTML = notes.map(n => `<p class="note-popover-text">${Bible.escapeHtml(n.text)}</p>`).join('<hr class="note-popover-divider">');
+    pop.innerHTML = notes.map(n => `<div class="note-popover-text nf-view">${NoteFormat.toHtml(n.text, { refs: true })}</div><button type="button" class="link-btn" data-edit="${n.id}">Edit</button>`).join('<hr class="note-popover-divider">');
+    pop.querySelectorAll('[data-edit]').forEach(b => {
+      b.onclick = () => { const n = notes.find(x => x.id === b.dataset.edit); this.closeNotePopover(); NoteEditor.open(Object.assign({ kind: 'verse', book, chapter }, n)); };
+    });
+    NoteTools.bindRefs(pop, () => this.closeNotePopover());
     document.body.appendChild(pop);
     const rect = icon.getBoundingClientRect();
     const top = rect.bottom + window.scrollY + 6;
@@ -184,7 +225,10 @@ const VerseNotes = {
     if (n === 0) { bar.style.display = 'none'; this.closeComposer(container); reserveBottomSpace(); return; }
     bar.style.display = 'flex';
     const list = Array.from(this.selection).sort((a, b) => a - b);
-    label.textContent = n === 1 ? `Verse ${list[0]} selected` : `Verses ${list.join(', ')} selected`;
+    label.textContent = `${n === 1 ? 'Verse' : 'Verses'} ${NoteFormat.verseList(list)}`;
+    const colors = Storage.verseColors(this.currentBook, this.currentChapter), now = colors[list[0]];
+    const all = list.every(v => colors[v] === now) ? now || '' : null;
+    bar.querySelectorAll('[data-color]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.color === all)));
     reserveBottomSpace();
   },
 
@@ -195,6 +239,15 @@ const VerseNotes = {
     composer.style.display = 'block';
     const ta = container.querySelector('#noteComposerText');
     ta.value = '';
+    const verses = Array.from(this.selection).sort((a, b) => a - b);
+    container.querySelector('#noteComposerLabel').textContent = `New note on ${NoteFormat.refLabel(this.currentBook, this.currentChapter, verses)}`;
+    this.composerColor = Storage.verseColors(this.currentBook, this.currentChapter)[verses[0]] || null;      // match the verse
+    const dots = container.querySelector('#noteComposerDots');
+    const draw = () => {
+      dots.innerHTML = colorDots(this.composerColor, 'Note color');
+      dots.querySelectorAll('[data-color]').forEach(b => { b.onclick = () => { this.composerColor = b.dataset.color || null; draw(); }; });
+    };
+    draw();
     ta.focus();
     reserveBottomSpace();
   },
@@ -210,26 +263,9 @@ const VerseNotes = {
     const text = ta.value.trim();
     if (!text) return;
     const verses = Array.from(this.selection).sort((a, b) => a - b);
-    Storage.addVerseNote(this.currentBook, this.currentChapter, verses, text);
-    verses.forEach(v => {
-      const el = container.querySelector(`.verse[data-verse="${v}"]`);
-      if (el && !el.classList.contains('has-note')) {
-        el.classList.add('has-note');
-        const icon = document.createElement('button');
-        icon.type = 'button';
-        icon.className = 'verse-note-icon';
-        icon.dataset.verse = v;
-        icon.title = 'View note';
-        icon.innerHTML = '&#9998;';
-        icon.onclick = (e) => {
-          e.stopPropagation();
-          this.toggleNotePopover(container, icon, this.currentBook, this.currentChapter, v);
-        };
-        el.insertBefore(icon, el.firstChild);
-      }
-      if (el) el.classList.remove('selected');
-    });
-    this.selection.clear();
+    Storage.addVerseNote(this.currentBook, this.currentChapter, verses, text, this.composerColor);
+    this.refresh();
+    this.clearSelection(container);
     this.closeComposer(container);
     this.updateFab(container);
   },
@@ -281,20 +317,16 @@ const VerseNotes = {
   renderPanel(container, book, chapter, opts) {
     opts = opts || {};
     const k = Storage.key(book, chapter);
-    const notes = Storage.getVerseNotes(book, chapter);
-    const sorted = notes.slice().sort((a, b) => {
-      if (this.sortMode === 'newest') return b.createdAt - a.createdAt;
-      return a.verses[0] - b.verses[0];
-    });
+    this.panel = { container, book, chapter };
     const verseNotesHtml = `
       <div class="note-sort-row">
-        <span class="hint" style="margin:0;">${notes.length} verse note${notes.length === 1 ? '' : 's'}</span>
+        <span class="hint" style="margin:0;" id="verseNotesCount"></span>
         <div class="segmented note-sort-seg">
           <button class="seg-btn${this.sortMode === 'verse' ? ' active' : ''}" data-sort="verse">By verse</button>
           <button class="seg-btn${this.sortMode === 'newest' ? ' active' : ''}" data-sort="newest">Newest</button>
         </div>
       </div>
-      <div id="verseNotesList">${sorted.length ? '' : '<p class="hint">No verse notes yet. Head to Scripture, tap a verse, then the +.</p>'}</div>`;
+      <div id="verseNotesList"></div>`;
     const editorHtml = `
       <div class="nf-editor">
         <div class="segmented nf-tabs" role="tablist">
@@ -305,6 +337,7 @@ const VerseNotes = {
           <div id="nfShare"></div>
           <label class="field-label" style="margin-top:12px;">Chapter notes</label>
           <div class="nf-toolbar" role="toolbar" aria-label="Note formatting">
+            ${NoteTools.html()}
             <button type="button" data-nf="heading" title="Heading"><b>H</b></button>
             <button type="button" data-nf="bullet" title="Bullet point">&bull;</button>
             <button type="button" data-nf="divider" title="Divider line">&mdash;</button>
@@ -327,30 +360,42 @@ const VerseNotes = {
     const verseBlock = `<div class="nf-verse-notes">${verseNotesHtml}</div>`;
     container.innerHTML = opts.editorFirst ? editorHtml + verseBlock : verseBlock + editorHtml;
 
+    this.drawVerseNotes(container, book, chapter);
+    container.querySelectorAll('.note-sort-seg .seg-btn').forEach(b => {
+      b.onclick = () => {
+        this.sortMode = b.dataset.sort;
+        container.querySelectorAll('.note-sort-seg .seg-btn').forEach(x => x.classList.toggle('active', x === b));
+        this.drawVerseNotes(container, book, chapter);
+      };
+    });
+    this.bindEditor(container, book, chapter);
+  },
+
+  // The cards: tap one to edit it.
+  drawVerseNotes(container, book, chapter) {
+    const notes = Storage.getVerseNotes(book, chapter).slice().sort((a, b) => (this.sortMode === 'newest' ? b.createdAt - a.createdAt : a.verses[0] - b.verses[0]));
     const list = container.querySelector('#verseNotesList');
-    sorted.forEach(n => {
+    container.querySelector('#verseNotesCount').textContent = `${notes.length} verse note${notes.length === 1 ? '' : 's'}`;
+    list.innerHTML = notes.length ? '' : '<p class="hint">No verse notes yet. Head to Scripture, tap a verse, then the +.</p>';
+    notes.forEach(n => {
       const card = document.createElement('div');
-      card.className = 'note-card note-card-link';
-      const vLabel = n.verses.length === 1 ? `${n.verses[0]}` : `${n.verses[0]}-${n.verses[n.verses.length - 1]}`;
+      card.className = 'note-card note-card-link' + (n.color ? ` nb-c-${n.color}` : '');
       card.innerHTML = `
         <div class="note-card-top">
-          <span class="note-card-ref">${book} ${chapter}:${vLabel}</span>
-          <button class="note-card-del" type="button" title="Delete">&times;</button>
+          <span class="note-card-ref">${Bible.escapeHtml(NoteFormat.refLabel(book, chapter, n.verses))}</span>
+          <button class="note-card-del" type="button" title="Delete" aria-label="Delete this note">&times;</button>
         </div>
-        <p class="note-card-text">${Bible.escapeHtml(n.text)}</p>`;
-      card.onclick = () => goToChapterTab(book, chapter, 'scripture');
-      card.querySelector('.note-card-del').onclick = (e) => {
+        <div class="note-card-text nf-view">${NoteFormat.toHtml(n.text, { refs: true })}</div>
+        <div class="nb-card-foot"><button type="button" class="link-btn">Edit</button></div>`;
+      NoteTools.bindRefs(card);
+      card.onclick = () => NoteEditor.open(Object.assign({ kind: 'verse', book, chapter }, n));
+      card.querySelector('.note-card-del').onclick = e => {
         e.stopPropagation();
         Storage.deleteVerseNote(book, chapter, n.id);
-        this.renderPanel(container, book, chapter);
+        this.refresh();
       };
       list.appendChild(card);
     });
-
-    container.querySelectorAll('.note-sort-seg .seg-btn').forEach(b => {
-      b.onclick = () => { this.sortMode = b.dataset.sort; this.renderPanel(container, book, chapter); };
-    });
-    this.bindEditor(container, book, chapter);
   },
 
   // ---------- The chapter-notes editor: toolbar, preview, print ----------
@@ -360,6 +405,7 @@ const VerseNotes = {
     const editor = container.querySelector('.nf-editor');
     const save = () => Storage.setNotes(book, chapter, ta.value);
     ta.oninput = save;
+    NoteTools.bind(container.querySelector('.nf-toolbar'), ta, save, () => ({ book, chapter }));
 
     // Private / Friends for this chapter, and the friends' notes tab.
     if (typeof Friends !== 'undefined') {
@@ -396,7 +442,7 @@ const VerseNotes = {
         const what = btn.dataset.nf;
         if (what === 'preview') {
           const showing = preview.style.display === 'none';
-          if (showing) preview.innerHTML = NoteFormat.toHtml(ta.value) || '<p class="hint">Nothing here yet.</p>';
+          if (showing) { preview.innerHTML = NoteFormat.toHtml(ta.value, { refs: true }) || '<p class="hint">Nothing here yet.</p>'; NoteTools.bindRefs(preview); }
           preview.style.display = showing ? 'block' : 'none';
           ta.style.display = showing ? 'none' : '';
           editor.classList.toggle('nf-previewing', showing);

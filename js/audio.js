@@ -79,6 +79,10 @@ const LIBRIVOX_KJV = (() => {
 
 const READ_SPEEDS = [0.8, 1, 1.25, 1.5];
 
+// The "Real voice" link sends readers out to LibriVox's site, where recordings differ a lot from book
+// to book. It's off until there's something better to offer inside the app; set this to true to show it.
+const REAL_VOICE_ENABLED = false;
+
 const ReadAloud = {
   // ---------- pure helpers (unit-tested) ----------
   librivoxUrl(book) { return LIBRIVOX_KJV[book] || 'https://librivox.org/bible-complete-king-james-version/'; },
@@ -123,7 +127,7 @@ const ReadAloud = {
         <button type="button" class="la-small la-speed" data-la="speed" aria-label="Reading speed" title="Speed">${this.prefs().rate}&times;</button>
         <button type="button" class="la-small" data-la="stop" aria-label="Stop" title="Stop">&#9632;</button>
       </span>` : '<span class="hint" style="margin:0;">Read-aloud isn’t available in this browser.</span>'}
-      <a class="la-human" href="${this.librivoxUrl(book)}" target="_blank" rel="noopener noreferrer" title="Free recordings of the King James Version read by volunteers (LibriVox)">&#127911; Real voice</a>
+      ${REAL_VOICE_ENABLED ? `<a class="la-human" href="${this.librivoxUrl(book)}" target="_blank" rel="noopener noreferrer" title="Free recordings of the King James Version read by volunteers (LibriVox)">&#127911; Real voice</a>` : ''}
       ${tts ? '<button type="button" class="la-small la-voice-btn" data-la="voices" aria-label="Choose a voice" title="Choose a voice">Voice</button>' : ''}
       <div class="la-voices" hidden></div>`;
     host.querySelectorAll('[data-la]').forEach(b => { b.onclick = () => this.act(b.dataset.la); });

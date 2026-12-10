@@ -71,6 +71,10 @@ const CACHE_URLS = [
   'js/book-info.js',
   'js/search.js',
   'js/crossrefs.js',
+  'js/chapter-info.js',
+  'js/timeline.js',
+  'js/compare.js',
+  'js/notebook.js',
   'js/journeys.js',
   'js/app.js'
 ];

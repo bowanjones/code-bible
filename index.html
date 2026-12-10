@@ -82,8 +82,24 @@
 
   <!-- BIBLE: browse books/chapters, read scripture, take notes, play that chapter's game pack. -->
   <div class="view" id="view-library">
+    <div class="segmented" id="bibleModes" role="group" aria-label="Ways to browse the Bible">
+      <button type="button" class="seg-btn active" data-mode="books">Books</button>
+      <button type="button" class="seg-btn" data-mode="timeline">Timeline</button>
+      <button type="button" class="seg-btn" data-mode="compare">Compare</button>
+    </div>
+    <div id="bibleBooks">
     <input class="search" id="bookSearch" type="search" placeholder="Search books, verses, or go to &ldquo;John 3:16&rdquo;&hellip;" aria-label="Search books, sections and every verse">
     <div id="bookList"></div>
+    </div>
+    <div id="bibleTimeline" hidden></div>
+    <div id="bibleCompare" hidden></div>
+  </div>
+
+  <!-- Two to four passages next to each other (js/compare.js). -->
+  <div class="view" id="view-compare">
+    <button class="back-btn" id="backFromCompare">&larr; <span id="compareBackLabel">Compare</span></button>
+    <h2 class="serif" id="compareTitle" style="font-size:22px; margin:4px 0 6px;"></h2>
+    <div id="compareBody"></div>
   </div>
 
   <div class="view" id="view-chapters">
@@ -97,7 +113,11 @@
   <div class="view detail" id="view-detail">
     <button class="back-btn" id="backToChapters">&larr; <span id="backLabel"></span></button>
     <div class="reader-aa-wrap"><button type="button" class="reader-aa" id="aaDetail" aria-label="Text size and reading settings" title="Text size and reading settings"><span class="aa-small">A</span><span class="aa-big">A</span></button></div>
-    <h2 id="detailTitle"></h2>
+    <div class="ch-title-row">
+      <button type="button" class="ch-arrow" id="prevChapterTop">&lsaquo;</button>
+      <h2 id="detailTitle"></h2>
+      <button type="button" class="ch-arrow" id="nextChapterTop">&rsaquo;</button>
+    </div>
     <p class="meta" id="detailMeta"></p>
     <div class="split-toggle-row"><button type="button" class="split-toggle" id="splitToggleDetail" aria-pressed="false" title="Show the reading and your notes next to each other">Side by side</button></div>
     <div class="segmented" id="detailTabs">
@@ -265,15 +285,24 @@
     </div>
 
     <div id="hubNotes" style="display:none;">
-      <p class="hint">Personal notes and devotion entries you save per chapter will appear here.</p>
+      <div class="segmented" id="notebookTabs" role="group" aria-label="Notes or saved verses">
+        <button type="button" class="seg-btn active" data-nb="notes">My notes</button>
+        <button type="button" class="seg-btn" data-nb="saved">Saved verses</button>
+      </div>
+      <div id="savedVerses" hidden></div>
+      <div id="notebookNotes">
+      <button type="button" class="primary-btn" id="newNoteBtn" style="margin-top:0;">+ New note</button>
+      <input class="search" id="noteSearch" type="search" placeholder="Find a note by word, book or verse" aria-label="Find a note">
+      <div class="nb-filters" id="noteFilters"></div>
       <div class="note-sort-row" id="hubNotesSortRow" style="display:none;">
-        <span class="hint" style="margin:0;">Your notes</span>
+        <span class="hint" style="margin:0;" id="noteCount">Your notes</span>
         <div class="segmented note-sort-seg">
           <button class="seg-btn active" data-hubsort="newest">Newest</button>
           <button class="seg-btn" data-hubsort="book">By book</button>
         </div>
       </div>
       <div id="notesList"></div>
+      </div>
     </div>
   </div>
 
@@ -549,6 +578,10 @@
 <script src="js/book-info.js"></script>
 <script src="js/search.js"></script>
 <script src="js/crossrefs.js"></script>
+<script src="js/chapter-info.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/compare.js"></script>
+<script src="js/notebook.js"></script>
 <script src="js/journeys.js"></script>
 <script src="js/app.js"></script>
 </body>

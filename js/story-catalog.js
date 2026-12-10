@@ -521,7 +521,7 @@ const STORY_CATALOG = [
       beats: [["mt5a-read","read"],["mt5a-game","game","fillblank"],["mt5b-read","read"],["mt6-read","read"],["mt6-game","game","wordsearch"],["mt7-read","read"],["mt7-game","game","versebuilder"],["mt-mount-summary","summary"],["mt-mount-finale","game","crossword"]] },
     { id: "mt-authority", title: "Authority to Heal", range: "Matthew 8–10",
       beats: [["mt8-read","read"],["mt9-read","read"],["mt9-game","game","unscramble"],["mt10-read","read"],["mt-authority-summary","summary"],["mt-authority-finale","game","crossword"]] },
-    { id: "mt-parables", title: "Parables of the Kingdom", range: "Matthew 11–13",
+    { id: "mt-parables", title: "Who Is Jesus? Doubts, Opposition & Parables", range: "Matthew 11–13",
       beats: [["mt11-read","read"],["mt11-game","game","fillblank"],["mt12-read","read"],["mt13-read","read"],["mt13-game","game","wordsearch"],["mt-parables-summary","summary"],["mt-parables-finale","game","crossword"]] },
     { id: "mt-confess", title: "Thou Art the Christ", range: "Matthew 14–17",
       beats: [["mt14-read","read"],["mt15-read","read"],["mt16-read","read"],["mt16-game","game","fillblank"],["mt17-read","read"],["mt17-game","game","unscramble"],["mt-confess-summary","summary"],["mt-confess-finale","game","crossword"]] },
