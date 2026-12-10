@@ -405,10 +405,10 @@ GameRegistry.register({
     function lose() {
       render();
       showCard(`<h3>Out of time</h3><p>${s.path.length} of ${s.words.length} words connected.</p><p class="vp-quote">“${s.cfg.text}” (${s.cfg.ref})</p>`,
-        [['Try again', () => start(s.level), true]]);
+        [['Try again', () => start(s.level, true), true]]);
     }
 
-    function start(i) {
+    function start(i, again) {
       if (!L.unlocked(progress, i)) return;
       hideCard();
       s = L.newState(i);
@@ -416,6 +416,7 @@ GameRegistry.register({
       drawPic();
       render();
       const lv = s.cfg;
+      if (again) { s.started = !!lv.time; lastTick = 0; return; }              // out of time: straight back in
       showCard(`<p class="vp-kicker">Level ${i + 1} of ${L.LEVELS.length}</p><h3>${lv.ref}</h3><p>${lv.what}</p>
         <p class="hint">${s.words.length} words${lv.decoys.length ? ` · ${lv.decoys.length} decoys` : ''}${lv.time ? ` · ${lv.time} seconds` : ''}${lv.noCross ? ' · no crossing' : ''}</p>`,
       [['Start', () => { hideCard(); s.started = !!lv.time; lastTick = 0; }, true]]);

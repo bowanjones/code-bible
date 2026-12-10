@@ -1,5 +1,5 @@
 // wordgames.js
-// Three data-driven word/puzzle games (fill-in-the-blank, word search, unscramble)
+// Data-driven word/puzzle games (word search, rebuild the verse, unscramble)
 // plus a bonus memory-match game, all sharing small starter data pools below.
 // Add more entries to WORD_GAME_VERSES / WORD_SEARCH_SETS any time — nothing else
 // needs to change, each game just draws from the pool.
@@ -514,80 +514,7 @@ function finishedStoryData(prop) {
 
 function pickOne(list) { return list.length ? list[Math.floor(Math.random() * list.length)] : null; }
 
-// ---------- Fill in the blank ----------
-GameRegistry.register({
-  id: 'fillblank',
-  title: 'Fill in the Blank',
-  sub: 'Complete the verse — tap the missing word',
-  mount(container) {
-    // Only draw from verses that are fair game right now — anchored to this
-    // beat's own position in the story if launched from one, so replaying
-    // an earlier stop never leaks in verses read since. Same rule as
-    // Scripture Unscramble. A round is ten verses.
-    const ROUND = 10;
-    const readPool = versePool();
-    let order = [], i = 0, score = 0, streak = 0, timer = 0;
-    const wrap = document.createElement('div');
-    container.appendChild(wrap);
-    const unkeys = PuzzleKit.numberKeys(wrap, '.quiz-opt');
-
-    function newRound() {
-      order = wgShuffle(readPool).slice(0, Math.min(ROUND, readPool.length));
-      i = 0; score = 0; streak = 0;
-      render();
-    }
-
-    function render() {
-      if (readPool.length === 0) {
-        wrap.innerHTML = `<div class="quiz-box quiz-result">
-          <div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Nothing to fill in yet</div>
-          <p class="hint">Read a bit more first — this game only pulls verses from what you've already read.</p>
-        </div>`;
-        return;
-      }
-      if (i >= order.length) {
-        wrap.innerHTML = '';
-        wrap.appendChild(PuzzleKit.endCard({ id: 'fillblank', score, total: order.length, label: 'Verses completed', onAgain: newRound, againLabel: readPool.length > ROUND ? `Next ${Math.min(ROUND, readPool.length)} verses` : 'Play again' }));
-        return;
-      }
-      const v = order[i];
-      const head = PuzzleKit.header();
-      head.set(i, order.length, 'Verse ');
-      head.score(score + ' correct');
-      head.streak(streak);
-      const parts = String(v.text).split('___');
-      wrap.innerHTML = `<div class="quiz-box pk-card">
-        <div class="fb-ref">${escapeText(v.ref)}</div>
-        <p class="quiz-q fb-verse">${escapeText(parts[0])}<span class="fb-blank" aria-label="missing word">?</span>${escapeText(parts.slice(1).join('___'))}</p>
-        <div class="fb-opts">${wgShuffle(v.options).map((opt, k) => `<button class="quiz-opt" data-opt="${escapeText(opt)}"><span class="pk-key" aria-hidden="true">${k + 1}</span><span>${escapeText(opt)}</span></button>`).join('')}</div>
-        <p class="pk-say" aria-live="polite"></p>
-      </div>`;
-      const box = wrap.firstElementChild;
-      box.prepend(head.el);
-      const blank = box.querySelector('.fb-blank'), say = box.querySelector('.pk-say');
-      box.querySelectorAll('.quiz-opt').forEach(btn => {
-        btn.onclick = () => {
-          const correct = btn.dataset.opt === v.answer;
-          box.querySelectorAll('.quiz-opt').forEach(b => {
-            b.disabled = true;
-            if (b.dataset.opt === v.answer) b.classList.add('correct');
-            else if (b === btn) b.classList.add('incorrect');
-          });
-          blank.textContent = v.answer;
-          blank.classList.add(correct ? 'good' : 'bad', 'filled');
-          if (correct) { score++; streak++; PuzzleKit.say(say, streak >= 3 ? `Correct! ${streak} in a row` : 'Correct!', 'good'); }
-          else { streak = 0; PuzzleKit.say(say, `It’s “${v.answer}”`, 'bad'); }
-          head.set(i + 1, order.length, 'Verse ');
-          head.score(score + ' correct');
-          head.streak(streak);
-          timer = setTimeout(() => { i++; render(); }, correct ? 950 : 1700);
-        };
-      });
-    }
-    newRound();
-    return { unmount() { clearTimeout(timer); unkeys(); } };
-  }
-});
+// (Fill in the Blank is now Catch the Word: js/games/catchword.js. It uses versePool() above.)
 
 // ---------- Word search ----------
 // A small, themed puzzle: five words from one theme on a grid just big enough for them.
@@ -1000,7 +927,7 @@ GameRegistry.register({
     // Only draw from verses that are fair game right now — anchored to this
     // beat's own position in the story if launched from one, so replaying
     // an earlier stop never leaks in verses read since. Same rule as
-    // Fill in the Blank. A round is five verses.
+    // Catch the Word. A round is five verses.
     const ROUND = 5;
     const readPool = versePool().map(v => ({ ref: v.ref, text: v.text.replace('___', v.answer) }));
     let order = [], vi = 0, score = 0, points = 0, timer = 0;

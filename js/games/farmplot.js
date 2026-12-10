@@ -29,6 +29,7 @@ const FARM_LEVELS = [
 
 GameRegistry.register({
   id: 'farmplot',
+  arcade: true,
   title: 'Tend the Ground',
   sub: 'Plow, plant, water, and harvest — level up by reading further in the story',
   mount(container) {
@@ -60,11 +61,11 @@ GameRegistry.register({
     const hint = document.createElement('p');
     hint.className = 'hint';
     hint.style.margin = '0 0 8px';
-    hint.textContent = 'Move with the arrows, or drag on the field. Plow a plot, plant a seed, water it, then come back to harvest. Head up to the store to sell your crops and expand — reach each level\u2019s coin target to level up.';
+    hint.textContent = 'Drag anywhere (or use the arrow keys) to walk. Plow a plot, plant a seed, water it, then come back to harvest. Head up to the store to sell your crops and expand — reach each level\u2019s coin target to level up.';
 
     const hud = ArcadeUtil.makeHud();
-    const canvas = ArcadeUtil.makeCanvas(VIEW_W, VIEW_H);
-    const ctx = canvas.getContext('2d');
+    const canvas = ArcadeUtil.makeCanvas(VIEW_W, VIEW_H, { hidpi: true });
+    const ctx = ArcadeUtil.context(canvas);
     const actionBtn = document.createElement('button');
     actionBtn.type = 'button';
     actionBtn.className = 'primary-btn';
@@ -74,7 +75,7 @@ GameRegistry.register({
     storePanel.className = 'farm-store-panel';
     storePanel.style.display = 'none';
     const padWrap = document.createElement('div');
-    padWrap.className = 'farm-pad';
+    padWrap.className = 'farm-pad arcade-controls';
 
     container.appendChild(hint);
     container.appendChild(hud.el);
@@ -127,19 +128,11 @@ GameRegistry.register({
       dragVec = { x: dx / dist, y: dy / dist };
     }
     function dragEnd() { dragAnchor = null; dragVec = null; }
-    canvas.addEventListener('pointerdown', e => {
-      const r = canvas.getBoundingClientRect();
-      dragStart(e.clientX - r.left, e.clientY - r.top);
-    });
-    canvas.addEventListener('pointermove', e => {
-      if (!dragAnchor) return;
-      const r = canvas.getBoundingClientRect();
-      dragMove(e.clientX - r.left, e.clientY - r.top);
-    });
-    canvas.addEventListener('pointerup', dragEnd);
-    canvas.addEventListener('pointercancel', dragEnd);
-    canvas.addEventListener('pointerleave', dragEnd);
-    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    const unbindPointer = ArcadeUtil.bindPointer(canvas, {
+      onDown: p => dragStart(p.x, p.y),
+      onMove: p => { if (p) dragMove(p.x, p.y); },
+      onUp: dragEnd
+    }, { wide: true });
 
     let player, plots, coins, crops, seeds, unlockedCount, level, levelAnnounced, over, growCheckInterval, overlay;
     let best = typeof Storage !== 'undefined' ? Storage.getHighScore('farmplot') : 0;
@@ -428,6 +421,7 @@ GameRegistry.register({
 
     reset();
     growCheckInterval = setInterval(tick, 250);
+    const unfit = ArcadeUtil.autoFit(canvas, container);
 
     const stop = ArcadeUtil.loop(dt => {
       if (!over) {
@@ -452,6 +446,8 @@ GameRegistry.register({
     return {
       unmount() {
         stop();
+        unbindPointer();
+        unfit();
         clearInterval(growCheckInterval);
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);

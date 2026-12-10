@@ -139,6 +139,7 @@ test('a real win inside a game moves the journey on (the Golden Calf, played thr
   await expect(page.locator('#journeyGo')).toHaveText('Continue: chapter 4');
   await page.click('#journeyGo');
   await expect(page.locator('#arcadeTitle')).toHaveText('The Golden Calf');
+  await page.click('#glGo');
   // Play to the end through the game's own rules.
   await page.evaluate(() => {
     const s = currentGame.instance._state(), L = CalfLogic;
@@ -153,20 +154,20 @@ test('a real win inside a game moves the journey on (the Golden Calf, played thr
   expect(await page.evaluate(() => Storage.state.journeys.moses.done)).toBe(4);
 });
 
-test('on a phone, a journey game and its move pad start fully above the bottom menu', async ({ page }) => {
+test('a journey game opens full screen: the chapter is on its start and pause cards, and Back returns to the journey', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openGames(page);
-  for (const [id, index] of [['david', 1], ['moses', 1], ['joshua', 0]]) {
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.evaluate(([j, i]) => JourneyUI.play(j, i), [id, index]);
-    const pad = page.locator('.arcade-dpad:visible').first();
-    await expect(pad).toBeVisible();
-    await expect.poll(async () => {
-      const navTop = await page.locator('.bottom-nav').evaluate(n => n.getBoundingClientRect().top);
-      const box = await pad.boundingBox();
-      return box.y + box.height <= navTop;
-    }, { message: `${id} chapter ${index + 1}: the pad is above the menu` }).toBe(true);
-    const canvas = await page.locator('canvas:visible').first().boundingBox();
-    expect(canvas.y, `${id}: the top of the game is on screen`).toBeGreaterThanOrEqual(0);
-  }
+  await page.locator('.journey-card[data-journey="moses"]').click();
+  await page.click('#journeyGo');
+  await expect(page.locator('#view-arcade')).toHaveClass(/game-layer/);
+  await expect(page.locator('.gl-card')).toContainText('Moses journey');
+  await expect(page.locator('.gl-card')).toContainText('Chapter 1 of 4');
+  await page.click('#glGo');
+  await page.click('#glPause');
+  await page.click('#glRestart');                                            // starting over stays in the journey
+  await page.click('#glPause');
+  await expect(page.locator('.gl-card')).toContainText('Chapter 1 of 4');
+  await page.click('#journeyBackBtn');
+  await expectView(page, 'view-journey');
+  await expect(page.locator('.bottom-nav')).toBeVisible();
 });

@@ -38,29 +38,37 @@ const ArmorOfGodLogic = (() => {
     storm: ['Pride', 'Hate', 'Despair']
   };
 
-  function newState(rng) {
+  // opts: { wave, armor, ease } to stand again on the wave you fell on, with the armor you had.
+  function newState(rng, opts) {
+    opts = opts || {};
     const s = {
+      ease: opts.ease || 0,
       cfg: CFG, rng: rng || Math.random,
-      px: CFG.W / 2, lives: CFG.lives, score: 0, wave: 0, armor: 0,
+      px: CFG.W / 2, lives: CFG.lives, score: 0, wave: (opts.wave || 1) - 1, armor: opts.armor || 0,
       started: false, over: false, t: 0, invuln: 0, fireT: 0,
       breast: false, shield: 0, shieldT: 0,
       shots: [], darts: [], foes: [], pops: [],
       input: { left: false, right: false, target: null },
       waveDelay: 0, dartT: 1.5, diveT: 3, hits: 0
     };
+    if (has(s, 'belt')) s.lives++;
+    if (has(s, 'helmet')) s.lives++;
+    if (has(s, 'shield')) s.shield = CFG.shieldCharges;
     startWave(s);
     return s;
   }
 
+  // Half the width and height of a temptation's flame as drawn (a little inside its smoky edge).
+  const flame = f => ({ w: f.r * 0.62, h: f.r * 0.75 });
   const has = (s, id) => ARMOR.findIndex(a => a.id === id) < s.armor;
 
   function startWave(s) {
     s.wave++;
-    const rows = Math.min(4, 2 + Math.floor((s.wave + 1) / 2)), cols = 6;
+    const rows = Math.min(4, 2 + Math.floor(s.wave / 2)), cols = 6;      // 2 rows, then 3, 3, 4
     s.foes = [];
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        const kind = r === 0 && s.wave >= 3 ? 'storm' : r <= 1 && s.wave >= 2 ? 'cloud' : 'wisp';
+        const kind = r === 0 && s.wave >= 3 ? 'storm' : r === 0 && s.wave === 2 || r <= 1 && s.wave >= 3 ? 'cloud' : 'wisp';
         const K = KINDS[kind];
         s.foes.push({
           kind, hp: K.hp, r: K.r, name: NAMES[kind][(r * 7 + c * 3 + s.wave) % NAMES[kind].length],
@@ -133,7 +141,7 @@ const ArmorOfGodLogic = (() => {
 
     // the shadows
     const live = s.foes.filter(f => f.hp > 0);
-    const pace = 1 + (s.wave - 1) * 0.08;
+    const pace = (0.8 + (s.wave - 1) * 0.1) * (1 - s.ease);
     live.forEach(f => {
       const home = slot(s, f);
       if (f.mode === 'enter' || f.mode === 'return') {
@@ -155,12 +163,12 @@ const ArmorOfGodLogic = (() => {
     // someone dives now and then
     s.diveT -= dt;
     if (s.diveT <= 0) {
-      s.diveT = Math.max(1.1, 3.4 - s.wave * 0.25) * (0.7 + s.rng() * 0.6);
+      s.diveT = Math.max(1.1, 4.4 - s.wave * 0.38) * (0.7 + s.rng() * 0.6);
       const formed = live.filter(f => f.mode === 'form');
       if (formed.length) {
         const f = formed[Math.floor(s.rng() * formed.length)];
         f.mode = 'dive'; f.t = 0; f.fired = false;
-        f.vy = (150 + s.wave * 10) ;
+        f.vy = (115 + s.wave * 14) * (1 - s.ease);
         f.vx = (s.px - f.x) / ((CFG.H - f.y) / f.vy);
       }
     }
@@ -168,11 +176,11 @@ const ArmorOfGodLogic = (() => {
     // fiery darts from the formation: only from the lowest shadow in a column, never straight down on a whim
     s.dartT -= dt;
     if (s.dartT <= 0) {
-      s.dartT = Math.max(0.55, 1.7 - s.wave * 0.12) * (0.7 + s.rng() * 0.6);
+      s.dartT = Math.max(0.55, 2.6 - s.wave * 0.24) / (1 - s.ease) * (0.7 + s.rng() * 0.6);
       const formed = live.filter(f => f.mode === 'form');
       if (formed.length) {
         const f = formed[Math.floor(s.rng() * formed.length)];
-        s.darts.push({ x: f.x, y: f.y + 12, vx: Math.max(-60, Math.min(60, (s.px - f.x) * 0.2)), vy: (165 + s.wave * 7) });
+        s.darts.push({ x: f.x, y: f.y + 12, vx: Math.max(-60, Math.min(60, (s.px - f.x) * 0.2)), vy: (125 + s.wave * 12) * (1 - s.ease) });
       }
     }
     s.darts.forEach(d => { d.x += d.vx * dt; d.y += d.vy * dt; });
@@ -197,7 +205,7 @@ const ArmorOfGodLogic = (() => {
     });
 
     // darts and divers on the player
-    const me = { x: s.px - CFG.pw / 2 + 4, y: CFG.py - CFG.ph / 2 + 2, w: CFG.pw - 8, h: CFG.ph - 4 };
+    const me = { x: s.px - 7, y: CFG.py - 14, w: 14, h: 22 };         // his tunic (18 px wide) and head, 2 px forgiven
     s.darts.forEach(d => {
       if (d.gone) return;
       if (has(s, 'shield') && s.shield > 0 && d.y > CFG.py - 46 && d.y < CFG.py - 20 && Math.abs(d.x - s.px) < 26) {
@@ -207,7 +215,7 @@ const ArmorOfGodLogic = (() => {
       if (d.x > me.x && d.x < me.x + me.w && d.y + 6 > me.y && d.y - 6 < me.y + me.h) { d.gone = true; hurt(s, ev); }
     });
     live.forEach(f => {
-      if (f.hp > 0 && f.mode === 'dive' && Math.abs(f.x - s.px) < f.r + 10 && Math.abs(f.y - CFG.py) < f.r + 8) {
+      if (f.hp > 0 && f.mode === 'dive' && Math.abs(f.x - s.px) < flame(f).w + 7 && Math.abs(f.y - CFG.py) < flame(f).h + 8) {
         f.hp = 0; s.score += KINDS[f.kind].pts; ev.push('kill'); hurt(s, ev);
       }
     });
@@ -232,11 +240,12 @@ const ArmorOfGodLogic = (() => {
     return ev;
   }
 
-  return { CFG, ARMOR, KINDS, NAMES, newState, move, aim, stopAim, step, has };
+  return { CFG, ARMOR, KINDS, NAMES, newState, move, aim, stopAim, step, has, flame };
 })();
 
 GameRegistry.register({
   id: 'galaga',
+  arcade: true,
   title: 'Armor of God',
   sub: 'Suit up in the full armor',
   mount(container) {
@@ -252,7 +261,7 @@ GameRegistry.register({
     pills.className = 'arcade-pills';
     pills.innerHTML = L.ARMOR.map(a => `<span class="arcade-pill" data-piece="${a.id}" title="${a.name}: ${a.perk}">${a.short}</span>`).join('');
     const canvas = ArcadeUtil.makeCanvas(C.W, C.H, { hidpi: true });
-    const ctx = ArcadeUtil.context(canvas);
+    let ctx = ArcadeUtil.context(canvas);
     const stage = ArcadeUtil.makeStage(canvas);
     const controls = ArcadeUtil.makeControls([
       { label: '◀', aria: 'Move left', id: 'left', onPress: () => hold(-1, true), onRelease: () => hold(-1, false) },
@@ -270,8 +279,18 @@ GameRegistry.register({
     const held = { l: false, r: false };
     for (let i = 0; i < 60; i++) stars.push({ x: Math.random() * C.W, y: Math.random() * C.H, s: Math.random() * 1.5 + 0.4, v: 10 + Math.random() * 30 });
 
-    function reset() {
-      state = L.newState();
+    const VERSES = [
+      { text: 'Stand therefore, having your loins girt about with truth', ref: 'Ephesians 6:14' },
+      { text: 'And having on the breastplate of righteousness', ref: 'Ephesians 6:14' },
+      { text: 'And your feet shod with the preparation of the gospel of peace', ref: 'Ephesians 6:15' },
+      { text: 'Above all, taking the shield of faith, wherewith ye shall be able to quench all the fiery darts of the wicked', ref: 'Ephesians 6:16' },
+      { text: 'And take the helmet of salvation', ref: 'Ephesians 6:17' },
+      { text: 'And the sword of the Spirit, which is the word of God', ref: 'Ephesians 6:17' }
+    ];
+    // Falling starts the same wave again, with the armor already won.
+    function reset(wave, armor) {
+      state = L.newState(undefined, { wave, armor, ease: ArcadeUtil.ease('galaga', wave || 1) });
+      if (wave) state.started = true;
       if (overlay) { overlay.remove(); overlay = null; }
       overShown = false; shown = ''; sparks = [];
       updateHud();
@@ -294,13 +313,14 @@ GameRegistry.register({
     function showEnd() {
       const isNewBest = ArcadeUtil.saveScore('galaga', state.score);
       if (isNewBest) best = state.score;
+      ArcadeUtil.lostLevel('galaga', state.wave);
       const full = state.armor >= L.ARMOR.length;
       overlay = ArcadeUtil.showResult(stage, {
         game: 'Armor of God', score: state.score, isNewBest, best,
         title: full ? `Fully armored — you stood through ${state.wave - 1} waves!` : `${state.armor} of 6 pieces of armor`,
         text: full ? '' : 'Clear more waves to put on the whole armor of God.',
         verse: '“Wherefore take unto you the whole armour of God, that ye may be able to withstand in the evil day, and having done all, to stand.” (Ephesians 6:13)',
-        button: 'Stand again', onRestart: reset
+        lost: true, onRestart: () => reset(state.wave, state.armor)
       });
     }
 
@@ -429,7 +449,7 @@ GameRegistry.register({
       onDown: p => { dragging = true; L.aim(state, p.x); },
       onMove: p => { if (dragging) L.aim(state, p.x); },
       onUp: () => { dragging = false; L.stopAim(state); }
-    });
+    }, { wide: true });
     const keys = { l: false, r: false };
     function onKey(e) {
       if (ArcadeUtil.typingInField(e)) return;
@@ -454,8 +474,9 @@ GameRegistry.register({
       if (ev.includes('armor-saved')) ArcadeUtil.toast(stage, 'The breastplate held!', 1000);
       if (ev.includes('armor')) {
         const a = L.ARMOR[state.armor - 1];
-        ArcadeUtil.toast(stage, `\u{1F6E1}️ ${a.name}: ${a.perk}`, 2000);
-        if (state.armor === L.ARMOR.length) setTimeout(() => ArcadeUtil.toast(stage, 'The whole armor of God! Stand!', 2000), 2100);
+        ArcadeUtil.wonLevel('galaga', state.wave);
+        dragging = false; L.stopAim(state);
+        ArcadeUtil.verseCard(stage, { kicker: `Wave ${state.wave} overcome`, title: a.name, verse: VERSES[state.armor - 1], button: 'Put it on', note: a.perk + (state.armor === L.ARMOR.length ? '. The whole armour of God: stand!' : '') });
       } else if (ev.includes('wave-clear')) ArcadeUtil.toast(stage, 'Wave ' + state.wave + ' cleared!', 1400);
       updateHud();
       if (state.over && !overShown) { overShown = true; setTimeout(() => { if (state.over && !overlay) showEnd(); }, 600); }
@@ -464,7 +485,15 @@ GameRegistry.register({
 
     return {
       unmount() { stopLoop(); unbindPointer(); unfit(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); },
-      _state: () => state
+      _state: () => state,
+      _sprites(c2) {
+        const keep = ctx; ctx = c2;
+        return { list: Object.keys(L.KINDS).map(kind => ({ name: kind, draw() {
+          const f = { kind, hp: L.KINDS[kind].hp, r: L.KINDS[kind].r, name: '', x: 100, y: 100, hx: 0 }, b = L.flame(f);
+          drawFoe(f, 0);
+          return { l: 100 - b.w, r: 100 + b.w };
+        } })), done() { ctx = keep; } };
+      }
     };
   }
 });

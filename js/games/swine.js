@@ -17,20 +17,20 @@ const SwineLogic = (() => {
   const CFG = Object.freeze({
     herd: 20, spacing: 13, perPig: 100,
     leadX: 290,                         // where the lead pig runs on screen
-    startSpeed: 150, maxSpeed: 215,     // pixels per second
+    startSpeed: 125, maxSpeed: 215,     // pixels per second (it quickens all the way down)
     jumpV: 400, gravity: 940,
-    pigW: 15,
+    pig: { back: 9, front: 11 },        // how far a pig reaches behind and ahead of its middle (its body, without tail and snout)
     course: 6200                        // the cliff edge, in world pixels from the start
   });
   const KINDS = {
     rock: { w: 18, h: 15, hp: 1 },
-    bush: { w: 24, h: 13, hp: 1 },
+    bush: { w: 24, h: 15, hp: 1 },
     tomb: { w: 22, h: 24, hp: 2 }       // the man had his dwelling among the tombs (Mark 5:3)
   };
 
-  function newState(rng) {
+  function newState(rng, ease) {
     rng = rng || Math.random;
-    const s = { cfg: CFG, rng, t: 0, x: 0, speed: CFG.startSpeed, started: false, over: false, phase: 'run', markers: [], obstacles: [], pigs: [], lost: 0, splashed: 0, taps: 0 };
+    const s = { ease: ease || 0, cfg: CFG, rng, t: 0, x: 0, speed: CFG.startSpeed, started: false, over: false, phase: 'run', markers: [], obstacles: [], pigs: [], lost: 0, splashed: 0, taps: 0 };
     for (let i = 0; i < CFG.herd; i++) s.pigs.push({ i, y: 0, vy: 0, lost: false, gone: false, jitter: i === 0 ? 0 : (rng() - 0.5) * 6, tumble: 0 });
     // the course: obstacles spaced so each can be jumped, with now and then a quick pair
     let x = 520;
@@ -39,7 +39,7 @@ const SwineLogic = (() => {
       const kind = x < 1400 ? (rng() < 0.6 ? 'rock' : 'bush') : kinds[Math.floor(rng() * kinds.length)];
       s.obstacles.push({ x, kind, hp: KINDS[kind].hp, w: KINDS[kind].w, h: KINDS[kind].h });
       const pair = x > 2200 && rng() < 0.28;
-      x += pair ? 175 + rng() * 30 : 240 + rng() * 170;
+      x += pair ? 175 + rng() * 30 : (x < 1800 ? 330 : 240) + rng() * 170;      // wide apart at first
     }
     return s;
   }
@@ -69,7 +69,7 @@ const SwineLogic = (() => {
     const ev = [];
     if (s.over || !s.started) return ev;
     s.t += dt;
-    s.speed = Math.min(CFG.maxSpeed, CFG.startSpeed + s.x / 90);
+    s.speed = Math.min(CFG.maxSpeed, CFG.startSpeed + s.x / 62) * (1 - s.ease);
     const prevX = s.x;
     s.x += s.speed * dt;
     for (const p of s.pigs) {
@@ -90,7 +90,7 @@ const SwineLogic = (() => {
       }
       for (const o of s.obstacles) {
         if (o.hp <= 0) continue;
-        if (now + CFG.pigW / 2 > o.x && now - CFG.pigW / 2 < o.x + o.w && p.y < o.h) {
+        if (now + CFG.pig.front > o.x && now - CFG.pig.back < o.x + o.w && p.y < o.h - 2) {
           p.lost = true; s.lost++;
           o.hp--;
           ev.push('tumble');
@@ -111,6 +111,7 @@ const SwineLogic = (() => {
 
 GameRegistry.register({
   id: 'swine',
+  arcade: true,
   title: 'Down the Steep Place',
   sub: 'The herd of swine (Mark 5)',
   mount(container) {
@@ -124,7 +125,7 @@ GameRegistry.register({
 
     const hud = ArcadeUtil.makeHud();
     const canvas = ArcadeUtil.makeCanvas(W, H, { hidpi: true });
-    const ctx = ArcadeUtil.context(canvas);
+    let ctx = ArcadeUtil.context(canvas);
     const stage = ArcadeUtil.makeStage(canvas);
     const controls = ArcadeUtil.makeControls([{ label: 'Jump', aria: 'Jump', id: 'jump', wide: true, accent: true, onPress: () => tap() }]);
     container.appendChild(hint);
@@ -136,7 +137,7 @@ GameRegistry.register({
     let best = ArcadeUtil.bestScore('swine');
 
     function reset() {
-      state = L.newState();
+      state = L.newState(undefined, ArcadeUtil.ease('swine', 1));
       if (overlay) { overlay.remove(); overlay = null; }
       overShown = false; shown = ''; drops = [];
       updateHud();
@@ -160,6 +161,7 @@ GameRegistry.register({
       const n = L.saved(state);
       const isNewBest = ArcadeUtil.saveScore('swine', n);
       if (isNewBest) best = n;
+      if (state.splashed * 2 < C.herd) ArcadeUtil.lostLevel('swine', 1); else ArcadeUtil.wonLevel('swine', 1);
       overlay = ArcadeUtil.showResult(stage, {
         game: 'Down the Steep Place', score: n, scoreLabel: 'swine', isNewBest, best,
         title: state.splashed === C.herd ? 'The whole herd: about two thousand!' : `${state.splashed} of ${C.herd} pigs ran down into the sea`,
@@ -200,7 +202,7 @@ GameRegistry.register({
       ctx.save(); ctx.translate(sx + o.w / 2, GROUND); ctx.rotate(k * 1.3); ctx.translate(k * 20, -k * 8);
       ctx.globalAlpha = 1 - k * 0.6;
       if (o.kind === 'rock') {
-        ctx.fillStyle = '#857d70'; ctx.beginPath(); ctx.ellipse(0, -o.h / 2, o.w / 2 + 1, o.h / 2 + 1, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#857d70'; ctx.beginPath(); ctx.ellipse(0, -o.h / 2, o.w / 2, o.h / 2, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.beginPath(); ctx.ellipse(-3, -o.h + 4, 4, 2, -0.3, 0, Math.PI * 2); ctx.fill();
       } else if (o.kind === 'bush') {
         ctx.fillStyle = '#5c8a40'; ctx.beginPath(); ctx.arc(-6, -6, 7, 0, Math.PI * 2); ctx.arc(5, -7, 8, 0, Math.PI * 2); ctx.arc(0, -11, 6, 0, Math.PI * 2); ctx.fill();
@@ -208,7 +210,7 @@ GameRegistry.register({
       } else {
         ctx.fillStyle = '#b9ad98'; ArcadeUtil.roundRect(ctx, -o.w / 2, -o.h, o.w, o.h, 6); ctx.fill();
         ctx.fillStyle = '#5c4a38'; ArcadeUtil.roundRect(ctx, -5, -o.h + 7, 10, o.h - 7, 4); ctx.fill();
-        ctx.fillStyle = '#9b8f7a'; ctx.beginPath(); ctx.arc(-o.w / 2 - 3, -6, 6, 0, Math.PI * 2); ctx.fill();   // the rolled stone
+        ctx.fillStyle = '#9b8f7a'; ctx.beginPath(); ctx.arc(-o.w / 2 + 5, -5, 5, 0, Math.PI * 2); ctx.fill();   // the rolled stone
       }
       ctx.restore();
     }
@@ -269,7 +271,7 @@ GameRegistry.register({
       }
     }
 
-    const unbindPointer = ArcadeUtil.bindPointer(canvas, { onDown: () => tap() });
+    const unbindPointer = ArcadeUtil.bindPointer(canvas, { onDown: () => tap() }, { wide: true });
     function onKey(e) {
       if (ArcadeUtil.typingInField(e)) return;
       if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
@@ -298,7 +300,17 @@ GameRegistry.register({
 
     return {
       unmount() { stopLoop(); unbindPointer(); unfit(); window.removeEventListener('keydown', onKey); },
-      _state: () => state
+      _state: () => state,
+      _sprites(c2) {
+        const keep = ctx; ctx = c2;
+        const things = Object.keys(L.KINDS).map(kind => ({ name: kind, draw() {
+          const o = Object.assign({ kind, x: 0 }, L.KINDS[kind]);
+          ctx.save(); ctx.translate(0, 100 - GROUND); drawObstacle(o, 100); ctx.restore();
+          return { l: 100, r: 100 + o.w, t: 100 - o.h, b: 100 };
+        } }));
+        things.push({ name: 'pig', draw() { drawPig(100, 100, { i: 0, lost: false }, 0); return { l: 100 - C.pig.back, r: 100 + C.pig.front }; } });
+        return { list: things, done() { ctx = keep; } };
+      }
     };
   }
 });

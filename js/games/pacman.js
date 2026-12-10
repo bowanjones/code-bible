@@ -40,8 +40,9 @@ const MannaMazeLogic = (() => {
   const CFG = Object.freeze({
     COLS, ROWS, lives: 3,
     speed: 4.6, hazardSpeed: 3.5, fleeSpeed: 2.3,    // tiles per second
-    power: 7, release: [1, 4, 7, 10],                // power seconds; when each hazard leaves the den
-    catchDist: 0.62, quailAfter: 60, quailTime: 9,
+    dayOne: 0.8, perDay: 0.065,                      // hazards start at 80% of full speed and quicken each day
+    power: 9, release: [2, 8, 15, 24],               // power seconds; when each hazard leaves the den (on day 1)
+    catchDist: 0.55, quailAfter: 60, quailTime: 9,
     door: { x: 7, y: 6 }, den: { x: 7, y: 8 }
   });
 
@@ -60,10 +61,13 @@ const MannaMazeLogic = (() => {
     return '#S-'.includes(BASE[y][x]);
   };
 
-  function newState(rng) {
+  // opts.day: start on a later day (trying again where you lost). opts.ease: see ArcadeUtil.ease.
+  function newState(rng, opts) {
+    opts = opts || {};
     const s = {
+      ease: opts.ease || 0,
       cfg: CFG, rng: rng || Math.random,
-      day: 1, lives: CFG.lives, score: 0, over: false, started: false,
+      day: opts.day || 1, lives: CFG.lives, score: 0, over: false, started: false,
       t: 0, dying: 0, cause: null, combo: 0, power: 0, quail: null, quailDone: false
     };
     newDay(s);
@@ -82,7 +86,7 @@ const MannaMazeLogic = (() => {
     const looks = ['serpent', 'scorpion', 'serpent', 'scorpion'];
     s.hazards = looks.map((look, i) => ({
       id: i, look, x: CFG.door.x, y: CFG.door.y, dir: i % 2 ? 'left' : 'right', t: 0,
-      inDen: true, wait: CFG.release[i] / (1 + (s.day - 1) * 0.15), fright: false
+      inDen: true, wait: CFG.release[i] / (1 + (s.day - 1) * 0.4), fright: false
     }));
     s.power = 0; s.combo = 0;
   }
@@ -111,7 +115,7 @@ const MannaMazeLogic = (() => {
     } else if (v === 2) {
       s.grid[p.y][p.x] = 0;
       s.score += 50;
-      s.power = Math.max(2.5, CFG.power - (s.day - 1) * 0.6);
+      s.power = Math.max(2.5, CFG.power - (s.day - 1) * 0.9);
       s.combo = 0;
       s.hazards.forEach(h => { if (!h.inDen) { h.fright = true; if (h.t > 0) { const d = DIRS[h.dir]; h.x = wrapX(h.x + d[0]); h.y += d[1]; h.t = 1 - h.t; h.dir = OPP[h.dir]; } } });
       ev.push('power');
@@ -157,7 +161,7 @@ const MannaMazeLogic = (() => {
       if (h.wait <= 0) { h.inDen = false; h.x = CFG.door.x; h.y = CFG.door.y; h.t = 0; h.dir = s.rng() < 0.5 ? 'left' : 'right'; h.fright = false; }
       return;
     }
-    const speed = (h.fright ? CFG.fleeSpeed : CFG.hazardSpeed) * (1 + (s.day - 1) * 0.06);
+    const speed = (h.fright ? CFG.fleeSpeed : CFG.hazardSpeed) * (CFG.dayOne + (s.day - 1) * CFG.perDay) * (1 - s.ease);
     h.t += Math.min(speed, CFG.speed * 0.95) * dt;
     if (h.t === 0 || !open(h.x, h.y, h.dir)) { h.dir = chooseDir(s, h); h.t = 0; }
     while (h.t >= 1) {
@@ -231,9 +235,10 @@ const MannaMazeLogic = (() => {
 
 GameRegistry.register({
   id: 'pacman',
+  arcade: true,
   title: 'Manna Maze',
   sub: 'Gather manna in the wilderness',
-  mount(container) {
+  mount(container, opts) {
     const L = MannaMazeLogic, C = L.CFG;
     const CELL = 24, W = C.COLS * CELL, H = C.ROWS * CELL;
 
@@ -267,8 +272,19 @@ GameRegistry.register({
       colors = Object.assign({ dark }, PALETTES[dark ? 'dark' : 'light']);
     }
 
-    function reset() {
-      state = L.newState();
+    const DAYS = [
+      { text: 'When the dew that lay was gone up, behold, upon the face of the wilderness there lay a small round thing, as small as the hoar frost on the ground', ref: 'Exodus 16:14' },
+      { text: 'This is the bread which the LORD hath given you to eat', ref: 'Exodus 16:15' },
+      { text: 'He that gathered much had nothing over, and he that gathered little had no lack', ref: 'Exodus 16:18' },
+      { text: 'They gathered it every morning, every man according to his eating: and when the sun waxed hot, it melted', ref: 'Exodus 16:21' },
+      { text: 'On the sixth day they gathered twice as much bread', ref: 'Exodus 16:22' },
+      { text: 'Six days ye shall gather it; but on the seventh day, which is the sabbath, in it there shall be none', ref: 'Exodus 16:26' },
+      { text: 'It was like coriander seed, white; and the taste of it was like wafers made with honey', ref: 'Exodus 16:31' },
+      { text: 'And the children of Israel did eat manna forty years, until they came to a land inhabited', ref: 'Exodus 16:35' }
+    ];
+    // Losing starts the same day again, not the whole wilderness.
+    function reset(day) {
+      state = L.newState(undefined, { day: day || 1, ease: ArcadeUtil.ease('pacman', day || 1) });
       if (overlay) { overlay.remove(); overlay = null; }
       overShown = false; shown = ''; pops = [];
       updateHud();
@@ -288,13 +304,14 @@ GameRegistry.register({
       const isNewBest = ArcadeUtil.saveScore('pacman', state.score);
       ArcadeUtil.report('pacman', 'lost');
       if (isNewBest) best = state.score;
+      ArcadeUtil.lostLevel('pacman', state.day);
       const days = state.day - 1;
       overlay = ArcadeUtil.showResult(stage, {
         game: 'Manna Maze', score: state.score, isNewBest, best,
         title: days > 0 ? `You gathered manna for ${days} day${days === 1 ? '' : 's'}.` : 'The wilderness was hard today.',
         text: state.cause === 'scorpion' ? 'A scorpion caught you.' : 'A fiery serpent caught you.',
         verse: '“He that gathered much had nothing over, and he that gathered little had no lack; they gathered every man according to his eating.” (Exodus 16:18)',
-        button: 'Gather again', onRestart: reset
+        lost: true, onRestart: () => reset(state.day)
       });
     }
 
@@ -482,8 +499,15 @@ GameRegistry.register({
       if (ev.includes('sent-home')) pops.push({ text: '+' + 100 * Math.pow(2, state.combo), x: px, y: py, life: 1 });
       if (ev.includes('quail-appears')) ArcadeUtil.toast(stage, 'Quail in the evening! (Exodus 16:13)');
       if (ev.includes('day-done')) ArcadeUtil.toast(stage, 'Day ' + state.day + ' gathered!');
-      if (ev.includes('day')) ArcadeUtil.report('pacman', 'won');             // a whole day's manna gathered (a Journey moves on)
-      if (ev.includes('day')) ArcadeUtil.toast(stage, ev.includes('sabbath') ? 'The Sabbath: rest! +250 (Exodus 16:26)' : state.day % 7 === 6 ? 'Day 6: gather twice as much!' : 'Day ' + state.day, 2200);
+      if (ev.includes('day')) {
+        const rested = ev.includes('sabbath'), gathered = rested ? state.day - 2 : state.day - 1;
+        ArcadeUtil.wonLevel('pacman', gathered);
+        if (!(opts && opts.journey)) ArcadeUtil.verseCard(stage, {
+          kicker: rested ? 'The Sabbath: rest' : `Day ${gathered} gathered`, title: `Day ${state.day}`, verse: DAYS[Math.min(gathered, DAYS.length) - 1],
+          note: rested ? 'Rested on the seventh day: +250' : state.day % 7 === 6 ? 'The sixth day: every flake counts double.' : ''
+        });
+        ArcadeUtil.report('pacman', 'won');             // a whole day's manna gathered (a Journey moves on)
+      }
       if (ev.includes('bitten') && navigator.vibrate) { try { navigator.vibrate(80); } catch (e) { /* not supported */ } }
       updateHud();
       if (state.over && !overShown) { overShown = true; setTimeout(() => { if (state.over && !overlay) showEnd(); }, 300); }

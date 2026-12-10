@@ -164,12 +164,12 @@ const JourneyUI = (() => {
   }
 
   // ---- playing a chapter ----
-  function play(id, index) {
+  function play(id, index, again) {
     const j = L.get(id), c = j && j.chapters[index];
     if (!c) return;
     closeInterlude();
     run = { id, index };
-    openArcadeGame(c.game, { returnTab: 'hub', journey: { id, index } });
+    openArcadeGame(c.game, { returnTab: 'hub', journey: { id, index }, again });
   }
 
   // The bar above the game while it's part of a journey.

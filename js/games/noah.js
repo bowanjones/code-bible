@@ -133,6 +133,15 @@ const NoahLogic = (() => {
   }
 
   // ---------------------------------------------------------------- 3. the flood
+  // What can touch, as drawn, with a few pixels forgiven: the ark's hull (not her house), and each
+  // kind of debris (a log, an uprooted tree, a broken plank).
+  const HULL = { l: -70, r: 64, t: -36, b: 16 };
+  const debrisBox = d => (d.kind === 0 ? { l: -d.r * 1.6 + 3, r: d.r * 1.6, t: -6, b: 6 }
+    : d.kind === 1 ? { l: -d.r + 2, r: d.r * 1.7 - 3, t: -d.r * 0.6 - 3, b: 5 } : { l: -d.r + 2, r: d.r - 2, t: -7, b: 7 });
+  function touches(a, d) {
+    const b = debrisBox(d);
+    return d.x + b.r > CFG.arkX + HULL.l && d.x + b.l < CFG.arkX + HULL.r && d.y + b.b > a.y + HULL.t && d.y + b.t < a.y + HULL.b;
+  }
   function startFlood(s) {
     s.chapter = 'flood'; s.phase = 'flood'; s.chT = 0; s.started = false;
     s.ark = { y: (CFG.arkTop + CFG.arkBottom) / 2, target: null, hurt: 0 };
@@ -243,7 +252,7 @@ const NoahLogic = (() => {
       const v = (95 + s.chT * 1.6) * dt;
       s.debris.forEach(d => { d.x -= v; d.spin += dt; });
       s.debris.forEach(d => {
-        if (!d.hit && a.hurt <= 0 && Math.abs(d.x - CFG.arkX) < 56 + d.r * 0.4 && Math.abs(d.y - a.y) < 26 + d.r * 0.5) {
+        if (!d.hit && a.hurt <= 0 && touches(a, d)) {
           d.hit = true; a.hurt = 1; s.knocks++; s.tilt += (d.y < a.y ? 0.35 : -0.35); s.score = Math.max(0, s.score - 40); ev.push('knock');
         }
       });
@@ -300,11 +309,12 @@ const NoahLogic = (() => {
     (s.chapter === 'flood' && s.phase === 'calm') || (s.chapter === 'birds' && s.phase === 'home');
 
   return { CFG, CHAPTERS, KINDS, NAMES, newState, rulerValue, measure, pitch, pitchCover, startPairs, tap, pick, animalAt,
-    startFlood, steerArk, lean, day, startBirds, sendRaven, steer, treeUp, windowPos, step, nextChapter, chapterDone };
+    HULL, debrisBox, touches, startFlood, steerArk, lean, day, startBirds, sendRaven, steer, treeUp, windowPos, step, nextChapter, chapterDone };
 })();
 
 GameRegistry.register({
   id: 'noah',
+  arcade: true,
   title: "Noah's Ark",
   sub: 'Build the ark, two by two, the flood, and the dove',
   mount(container) {
@@ -317,13 +327,13 @@ GameRegistry.register({
       measure: '<strong>Tap</strong> (or press Space) when the mark reaches the right measure.',
       pitch: '<strong>Draw across the hull</strong> to pitch it, until it is all covered.',
       pairs: '<strong>Tap an animal, then its partner</strong>, to send them into the ark two by two before the rain.',
-      flood: '<strong>Drag up and down</strong> (or ▲ ▼) to steer round the debris. <strong>Lean</strong> (⟲ ⟳, or ← →) against the waves to keep her level.',
+      flood: '<strong>Drag up and down</strong> (or ↑ ↓) to steer round the debris. <strong>Drag left or right</strong> (or ← →) to lean against the waves and keep her level.',
       birds: '<strong>Tap to send the raven.</strong> Then <strong>drag to fly the dove</strong> (or use the arrows).',
       rainbow: 'The ark rests on the mountains of Ararat, and God sets His bow in the cloud.'
     };
     const hud = ArcadeUtil.makeHud();
     const canvas = ArcadeUtil.makeCanvas(W, H, { hidpi: true });
-    const ctx = ArcadeUtil.context(canvas);
+    let ctx = ArcadeUtil.context(canvas);
     const stage = ArcadeUtil.makeStage(canvas);
     const held = {};
     const controls = ArcadeUtil.makeControls([
@@ -559,6 +569,13 @@ GameRegistry.register({
     }
 
     // ---- chapter 3: the flood ----
+    function drawDebris(d) {
+        ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(Math.sin(d.spin) * 0.15);
+        if (d.kind === 0) { ctx.fillStyle = '#6e4a2a'; ArcadeUtil.roundRect(ctx, -d.r * 1.6, -7, d.r * 3.2, 14, 7); ctx.fill(); ctx.fillStyle = '#b58a5c'; ctx.beginPath(); ctx.ellipse(d.r * 1.6, 0, 3, 7, 0, 0, Math.PI * 2); ctx.fill(); }
+        else if (d.kind === 1) { ctx.strokeStyle = '#5a3d22'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-d.r, 6); ctx.lineTo(d.r, -4); ctx.stroke(); ctx.fillStyle = '#4f6f3a'; ctx.beginPath(); ctx.arc(d.r, -6, d.r * 0.7, 0, Math.PI * 2); ctx.fill(); }
+        else { ctx.fillStyle = '#7d6a54'; ctx.fillRect(-d.r, -5, d.r * 2, 10); ctx.fillStyle = '#5f4f3e'; ctx.fillRect(-d.r * 0.4, -9, 8, 18); }
+        ctx.restore();
+    }
     function drawFlood(now) {
       const s = state, a = s.ark;
       sky('#3c4a5e', '#6d7b8c');
@@ -569,13 +586,7 @@ GameRegistry.register({
       ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 2;
       for (let r = 0; r < 6; r++) { const y = 190 + r * 46; ctx.beginPath(); for (let x = 0; x <= W; x += 10) { const yy = y + Math.sin(x / 40 - now / 500 + r) * 5; x ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); } ctx.stroke(); }
       // debris: logs, uprooted trees, broken planks
-      s.debris.forEach(d => {
-        ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(Math.sin(d.spin) * 0.3);
-        if (d.kind === 0) { ctx.fillStyle = '#6e4a2a'; ArcadeUtil.roundRect(ctx, -d.r * 1.6, -7, d.r * 3.2, 14, 7); ctx.fill(); ctx.fillStyle = '#b58a5c'; ctx.beginPath(); ctx.ellipse(d.r * 1.6, 0, 3, 7, 0, 0, Math.PI * 2); ctx.fill(); }
-        else if (d.kind === 1) { ctx.strokeStyle = '#5a3d22'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-d.r, 6); ctx.lineTo(d.r, -4); ctx.stroke(); ctx.fillStyle = '#4f6f3a'; ctx.beginPath(); ctx.arc(d.r, -6, d.r * 0.7, 0, Math.PI * 2); ctx.fill(); }
-        else { ctx.fillStyle = '#7d6a54'; ctx.fillRect(-d.r, -5, d.r * 2, 10); ctx.fillStyle = '#5f4f3e'; ctx.fillRect(-d.r * 0.4, -9, 8, 18); }
-        ctx.restore();
-      });
+      s.debris.forEach(drawDebris);
       drawArk(C.arkX - 68, a.y - 100, 1, now, true, s.tilt);
       if (a.hurt > 0 && Math.floor(now / 100) % 2) { ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.ellipse(C.arkX, a.y - 30, 80, 50, 0, 0, Math.PI * 2); ctx.fill(); }
       // the level gauge: keep the bubble in the middle
@@ -589,7 +600,7 @@ GameRegistry.register({
       // forty days
       ctx.fillStyle = 'rgba(255,255,255,0.85)'; ArcadeUtil.roundRect(ctx, 10, 10, 74, 22, 11); ctx.fill();
       ctx.fillStyle = '#334'; ctx.font = 'bold 11px sans-serif'; ctx.fillText(`Day ${L.day(s)}/40`, 18, 25);
-      if (!s.started) label('Drag up and down · lean with ⟲ ⟳', W / 2, 110, 13);
+      if (!s.started) label('Drag ↕ to steer, ↔ to lean', W / 2, 110, 13);
     }
 
     // ---- chapter 4: the raven and the dove ----
@@ -678,7 +689,7 @@ GameRegistry.register({
       if (r === 'miss') { flashMiss = 0.4; ArcadeUtil.toast(stage, 'Not quite. Try again!', 800); }
       updateHud();
     }
-    let dragging = false;
+    let dragging = false, grab = null;
     const unbindPointer = ArcadeUtil.bindPointer(canvas, {
       onDown: p => {
         if (waiting || state.over) return;
@@ -688,7 +699,7 @@ GameRegistry.register({
           const a = L.animalAt(s, p.x, p.y), res = L.tap(s, p.x, p.y);
           if (res === 'wrong' && a) buzz = { x: a.x, y: a.y, life: 0.6 };
           if (res === 'pair' && a) { burst(a.x, a.y, '#ffe08a'); ArcadeUtil.toast(stage, `Two ${L.NAMES[a.k]}, into the ark!`, 900); }
-        } else if (s.chapter === 'flood') { dragging = true; L.steerArk(s, p.y); }
+        } else if (s.chapter === 'flood') { dragging = true; grab = { x: p.x, y: p.y, ark: s.ark.y }; L.steerArk(s, s.ark.y); }
         else if (s.chapter === 'birds') {
           if (s.phase === 'raven') { if (L.sendRaven(s)) ArcadeUtil.toast(stage, 'The raven went forth to and fro (8:7)', 1600); }
           else if (s.phase === 'dove1' || s.phase === 'dove2') { dragging = true; L.steer(s, p.x, p.y); }
@@ -699,10 +710,13 @@ GameRegistry.register({
         if (!dragging || !p) return;
         const s = state;
         if (s.chapter === 'build' && s.phase === 'pitch') L.pitch(s, p.x, p.y);
-        else if (s.chapter === 'flood') L.steerArk(s, p.y);
+        else if (s.chapter === 'flood' && grab) {                       // up and down steers, left and right leans
+          L.steerArk(s, grab.ark + (p.y - grab.y) * 1.25);
+          grab.lean = Math.abs(p.x - grab.x) < 22 ? 0 : Math.sign(p.x - grab.x);
+        }
         else if (s.chapter === 'birds') L.steer(s, p.x, p.y);
       },
-      onUp: () => { dragging = false; if (state.chapter === 'birds') L.steer(state, null); if (state.chapter === 'flood') L.steerArk(state, null); }
+      onUp: () => { dragging = false; grab = null; if (state.chapter === 'birds') L.steer(state, null); if (state.chapter === 'flood') L.steerArk(state, null); }
     });
     function onKey(e) {
       if (ArcadeUtil.typingInField(e)) return;
@@ -732,7 +746,7 @@ GameRegistry.register({
           const v = ((keys.d || held.down) ? 1 : 0) - ((keys.u || held.up) ? 1 : 0);
           if (v) L.steerArk(s, s.ark.y + v * 40); else if (s.ark.target != null && !dragging) L.steerArk(s, null);
         }
-        if (s.chapter === 'flood') L.lean(s, ((keys.r || held.right) ? 1 : 0) - ((keys.l || held.left) ? 1 : 0));
+        if (s.chapter === 'flood') L.lean(s, grab && grab.lean ? grab.lean : ((keys.r || held.right) ? 1 : 0) - ((keys.l || held.left) ? 1 : 0));
         if (s.chapter === 'birds' && s.dove && !dragging) {
           const dx = (keys.r ? 1 : 0) - (keys.l ? 1 : 0), dy = (keys.d ? 1 : 0) - (keys.u ? 1 : 0);
           if (dx || dy) L.steer(s, s.dove.x + dx * 60, s.dove.y + dy * 60); else L.steer(s, null);
@@ -759,6 +773,14 @@ GameRegistry.register({
     return {
       unmount() { stopLoop(); unbindPointer(); unfit(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); },
       _state: () => state,
+      _sprites(c2) {
+        const keep = ctx; ctx = c2;
+        return { list: [0, 1, 2].map(kind => ({ name: ['log', 'tree', 'plank'][kind], draw() {
+          const d = { x: 100, y: 100, r: 22, kind, spin: 0 }, b = L.debrisBox(d);
+          drawDebris(d);
+          return { l: 100 + b.l, r: 100 + b.r, t: 100 + b.t, b: 100 + b.b };
+        } })), done() { ctx = keep; } };
+      },
       _go: chapter => { while (state.chapter !== chapter && !state.over) L.nextChapter(state); clearPanel(); waiting = false; setHint(); updateHud(); }
     };
   }

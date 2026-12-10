@@ -207,7 +207,7 @@ function bindMatching(domId, matching) {
 
 // ---------- Shared look for the puzzle games ----------
 // A progress bar with a running score and streak, a feedback line, and an end-of-round card
-// with stars and the best score. Quiz, Fill in the Blank, Rebuild the Verse, Unscramble and
+// with stars and the best score. Quiz, Rebuild the Verse, Unscramble and
 // Memory Match all use it, so they feel like one set.
 const PuzzleKit = {
   // A header: "3 of 10" with a bar, plus score and streak. Returns { el, set(i, n, label), score(text), streak(n) }.

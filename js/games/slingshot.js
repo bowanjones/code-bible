@@ -62,8 +62,11 @@ const SlingshotLogic = (() => {
       goal: 'You are Jonathan, David’s nephew. The tallest giant, the strongest wind, and the fastest walk.' }
   ];
 
-  function newState(rng, stage) {
-    const s = { cfg: CFG, rng: rng || Math.random, stage: stage || 0, round: 0, score: 0, over: false, won: false, rounds: 0, t: 0, shots: 0, hits: {} };
+  // opts.round: start on a later round (trying again where you lost). opts.ease: see ArcadeUtil.ease.
+  function newState(rng, stage, opts) {
+    opts = opts || {};
+    const s = {
+      ease: opts.ease || 0, cfg: CFG, rng: rng || Math.random, stage: stage || 0, round: (opts.round || 1) - 1, score: opts.score || 0, over: false, won: false, rounds: 0, t: 0, shots: 0, hits: {} };
     newRound(s);
     return s;
   }
@@ -81,21 +84,21 @@ const SlingshotLogic = (() => {
     const r = s.rng;
     if (st.foe === 'lion') {
       s.gx = 300 + Math.floor(r() * 10);
-      s.walk = 15 + n * 4;                          // fast, in bursts (see step)
+      s.walk = 10 + n * 5;                          // fast, in bursts (see step)
       s.surge = true;
     } else if (st.foe === 'bear') {
       s.gx = 294 + Math.floor(r() * 10);
-      s.walk = 8 + n * 3;
+      s.walk = 5 + n * 4;
       s.rear = true; s.hp = 2;
     } else if (st.id === 'goliath') {
       s.gx = CFG.startX - (n - 1) * 12 + Math.floor(r() * 10);
-      s.walk = [7, 11, 15, 19][n - 1];
+      s.walk = [6, 9, 13, 18][n - 1];
       s.bearer = { off: 58, h: [56, 66, 74, 80][n - 1], bob: n >= 2 ? 14 + n * 7 : 0, speed: 1 + n * 0.15, phase: r() * 6 };
       s.wind = n >= 3 ? Math.round((r() < 0.5 ? -1 : 1) * (30 + r() * 30) * (n - 2)) : 0;
       s.sway = n >= 4 ? 5 : 0;
     } else if (st.id === 'ishbi') {
       s.gx = CFG.startX;
-      s.walk = 16;
+      s.walk = 14;
       s.hold = st.hold;                             // seconds until Abishai comes
       s.stones = 6;
       s.maxSpeed = 500;                             // David waxed faint
@@ -118,6 +121,8 @@ const SlingshotLogic = (() => {
       s.wind = Math.round((r() < 0.5 ? -1 : 1) * (60 + n * 12));
       s.sway = 5 + n;
     }
+    s.walk *= 1 - s.ease;
+    s.roundScore = s.score;                         // where the score stood as this round began
     s.startGx = s.gx;
     s.lastHit = null;
   }
@@ -315,6 +320,15 @@ function mountSlingshot(container, which, opts) {
     let ladder = L.loadLadder(undefined, which), stageIdx = FOES[Math.min(ladder.cleared, FOES.length - 1)];
     const stageOf = () => L.STAGES[state.stage];
 
+    const lvl = () => state.stage + '.' + state.round;
+    // Beaten by a foe: the same round again, straight away (no cards).
+    function retry() {
+      const { stage: st, round, roundScore } = state;
+      state = L.newState(undefined, st, { round, score: roundScore, ease: ArcadeUtil.ease(which, lvl()) });
+      if (overlay) { overlay.remove(); overlay = null; }
+      overShown = false; shown = ''; aim = null; keyAim = null; bits = []; flash = 0; shake = 0; slow = 0;
+      startRound();
+    }
     function reset(stage, withLadder) {
       if (stage != null) stageIdx = stage;
       state = L.newState(undefined, stageIdx);
@@ -380,13 +394,22 @@ function mountSlingshot(container, which, opts) {
         'Choose five stones', startRound, [['Foe ladder', showLadder]]);
     }
     function showRoundWon() {
+      ArcadeUtil.wonLevel(which, lvl());
       if (state.won) { showStageWon(); return; }
       state.paused = true;
       const n = state.round + 1, st = stageOf();
+      const v = st.id === 'goliath' ? [
+        { text: 'I come to thee in the name of the LORD of hosts, the God of the armies of Israel', ref: '1 Samuel 17:45' },
+        { text: 'That all the earth may know that there is a God in Israel', ref: '1 Samuel 17:46' },
+        { text: 'The LORD saveth not with sword and spear: for the battle is the LORD’S', ref: '1 Samuel 17:47' }
+      ][state.round - 1] : st.foe === 'lion' ? { text: 'The LORD that delivered me out of the paw of the lion', ref: '1 Samuel 17:37' }
+        : st.foe === 'bear' ? { text: 'And out of the paw of the bear, he will deliver me out of the hand of this Philistine', ref: '1 Samuel 17:37' }
+          : st.id === 'saph' ? { text: 'I will call on the LORD, who is worthy to be praised: so shall I be saved from mine enemies', ref: '2 Samuel 22:4' }
+            : state.round === 1 ? { text: 'God is my strength and power: and he maketh my way perfect', ref: '2 Samuel 22:33' } : { text: 'He is my shield, and the horn of my salvation, my high tower, and my refuge', ref: '2 Samuel 22:3' };
       const next = st.id === 'goliath' ? (n === 2 ? 'Next he walks faster, and the shield-bearer lifts his shield.' : n === 3 ? 'Next: wind, and a higher shield.' : 'Last round: he sways his head. Time your throw.')
         : st.foe === 'lion' ? 'Another lion. It springs faster.' : st.foe === 'bear' ? 'Another bear. It comes on faster.' : 'He comes on faster.';
-      card(`<p class="jm-kicker">Round ${state.round} of ${st.rounds} won</p><h3>“The battle is the LORD’S”</h3>
-        <p>${state.stones} stone${state.stones === 1 ? '' : 's'} to spare • score ${state.score}</p><p class="hint">${next}</p>`,
+      card(`<p class="jm-kicker">Round ${state.round} of ${st.rounds} won</p><h3>${st.name}</h3>
+        <blockquote>“${v.text}”<cite>${v.ref}</cite></blockquote><p>${state.stones} stone${state.stones === 1 ? '' : 's'} to spare • score ${state.score}</p><p class="hint">${next}</p>`,
         'Next round', () => { L.nextRound(state); startRound(); });
       panel.querySelector('[data-go]').dataset.next = '1';
     }
@@ -422,12 +445,13 @@ function mountSlingshot(container, which, opts) {
       const isNewBest = ArcadeUtil.saveScore(which, state.score);
       if (isNewBest) best = state.score;
       ArcadeUtil.report(which, 'lost');
+      ArcadeUtil.lostLevel(which, lvl());
       overlay = ArcadeUtil.showResult(stage, {
         game: title, score: state.score, isNewBest, best,
         title: state.rounds ? `${stageOf().name}: ${state.rounds} of ${stageOf().rounds} rounds won` : `${stageOf().name} still stands.`,
         text: (state.cause === 'reached' ? `${stageOf().foe === 'giant' ? 'He' : 'It'} reached you. Sling sooner` : 'Out of stones. Aim') + (stageOf().foe === 'giant' ? ', just under the helmet of brass.' : ' for the head.'),
         verse: '“Thou comest to me with a sword, and with a spear, and with a shield: but I come to thee in the name of the LORD of hosts.” (1 Samuel 17:45)',
-        button: 'Try again', onRestart: () => reset(state.stage)
+        lost: true, onRestart: retry
       });
     }
 
@@ -871,6 +895,7 @@ function mountSlingshot(container, which, opts) {
 
 GameRegistry.register({
   id: 'slingshot',
+  arcade: true,
   title: "David's Slingshot",
   sub: 'The lion, the bear, and Goliath',
   mount(container, opts) { return mountSlingshot(container, 'slingshot', opts); }
@@ -878,6 +903,7 @@ GameRegistry.register({
 
 GameRegistry.register({
   id: 'giants',
+  arcade: true,
   title: 'The Giants of Gath',
   sub: 'Years later: David and his mighty men (2 Samuel 21)',
   mount(container, opts) { return mountSlingshot(container, 'giants', opts); }

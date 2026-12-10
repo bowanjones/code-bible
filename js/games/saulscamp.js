@@ -93,9 +93,9 @@ const SaulsCampLogic = (() => {
     return { ground, sleepers, items, friends, start, top };
   }
 
-  function newState(levelIndex) {
+  function newState(levelIndex, ease) {
     const lv = LEVELS[levelIndex], m = parse(lv);
-    return { level: levelIndex, cfg: lv, ground: m.ground, sleepers: m.sleepers, items: m.items, friends: m.friends, start: m.start, top: m.top,
+    return { level: levelIndex, cfg: lv, ease: ease || 0, ground: m.ground, sleepers: m.sleepers, items: m.items, friends: m.friends, start: m.start, top: m.top,
       x: m.start.x, y: m.start.y, face: 'up', got: [], t: 0, sinceMove: 9, steps: 0, over: false, won: false, woke: null, cause: null, ripple: null };
   }
 
@@ -114,7 +114,7 @@ const SaulsCampLogic = (() => {
   function addNoise(s, x, y, loud, ev) {
     s.ripple = { x, y, loud, t: 0 };
     s.sleepers.forEach(z => {
-      z.meter = Math.min(1, z.meter + noiseFor(s, z, x, y, loud));
+      z.meter = Math.min(1, z.meter + noiseFor(s, z, x, y, loud) * (1 - s.ease));
       z.peak = Math.max(z.peak, z.meter);
       if (!z.stirring && z.meter >= STIR) { z.stirring = true; ev.push('stir:' + z.id); }
       if (z.meter >= 1 && !s.over) wake(s, z, ev);
@@ -201,6 +201,7 @@ const SaulsCampLogic = (() => {
 
 GameRegistry.register({
   id: 'saulscamp',
+  arcade: true,
   title: "Saul's Camp",
   sub: 'Creep past the sleepers, take the spear, and call from the hill',
   mount(container) {
@@ -209,7 +210,7 @@ GameRegistry.register({
     const hint = document.createElement('p');
     hint.className = 'hint';
     hint.style.margin = '0 0 8px';
-    hint.innerHTML = '<strong>Move</strong> with the pad, the arrow keys, or tap beside David. <strong>Hold still</strong> to let the sleepers settle. Pale stones (gravel) and sticks (dry twigs) are loud, and so is hurrying.';
+    hint.innerHTML = '<strong>Swipe</strong> (or use the arrow keys, or tap beside David) to take a step. <strong>Hold still</strong> to let the sleepers settle. Pale stones (gravel) and sticks (dry twigs) are loud, and so is hurrying.';
     const hud = ArcadeUtil.makeHud();
     const canvas = ArcadeUtil.makeCanvas(W, H, { hidpi: true });
     const ctx = ArcadeUtil.context(canvas);
@@ -245,17 +246,20 @@ GameRegistry.register({
       setTimeout(() => { try { go.focus({ preventScroll: true }); } catch (e) { /* fine */ } }, 50);
     }
 
-    function startLevel(i) {
+    // Caught: the same level again, straight away. The level card is only for the first time.
+    function startLevel(i, again) {
       level = i;
-      state = L.newState(i);
+      state = L.newState(i, ArcadeUtil.ease('saulscamp', i));
       bits = []; shown = '';
       const lv = state.cfg;
+      if (again) { clearPanel(); paused = false; updateHud(); return; }
       card(`<p class="jm-kicker">Level ${i + 1} of ${L.LEVELS.length} · ${lv.ref}</p><h3>${lv.name}</h3>
         <p class="sc-quote">${lv.quote}</p><p>${lv.how}</p>`, 'Begin', () => { paused = false; state.t = 0; });
       updateHud();
     }
 
     function levelDone() {
+      ArcadeUtil.wonLevel('saulscamp', level);
       const st = L.stars(state), sc = L.score(state);
       levelScores[level] = sc;
       total = levelScores.reduce((a, b) => a + (b || 0), 0);
@@ -284,9 +288,10 @@ GameRegistry.register({
     }
 
     function caught() {
+      ArcadeUtil.lostLevel('saulscamp', level);
       const z = state.woke, who = state.cause === 'dawn' ? 'Dawn came, and the camp woke' : z.kind === 'saul' ? 'Saul woke' : z.kind === 'abner' ? 'Abner woke' : 'A soldier woke';
       card(`<p class="jm-kicker">${state.cfg.name}</p><h3>${who}!</h3><p>${state.cause === 'dawn' ? 'Climb sooner, and wait less near the top where nobody can hear you.' : 'Watch the meters over the sleepers. Hold still to let them settle, and keep off gravel and twigs near them.'}</p>`,
-        'Try again', () => startLevel(level));
+        'Try again', () => startLevel(level, true));
       panel.querySelector('[data-go]').dataset.retry = '1';
     }
 
@@ -338,8 +343,9 @@ GameRegistry.register({
     }
     function sparkle(tx, ty, c) { for (let i = 0; i < 12; i++) { const a = Math.random() * Math.PI * 2, v = 30 + Math.random() * 60; bits.push({ x: tx * T + T / 2, y: ty * T + T / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, c }); } }
 
-    const unbindPointer = ArcadeUtil.bindPointer(canvas, {
-      onDown: p => {
+    const unbindPointer = ArcadeUtil.bindSwipe(canvas, {
+      onSwipe: tryMove,
+      onTap: p => {
         if (paused || !state || state.over) return;
         const dx = p.x - (state.x * T + T / 2), dy = p.y - (state.y * T + T / 2);
         if (Math.max(Math.abs(dx), Math.abs(dy)) < T * 0.5) return;           // on David: stay still
