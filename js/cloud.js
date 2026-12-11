@@ -66,7 +66,10 @@ function newerOf(a, b, field) {
 //   notes (per chapter text) ........... keep both if they differ
 //   verse notes ......................... union by id, newest edit wins per id
 //   devotionals ......................... newest edit wins per story stop
+//   your own notes, saved verses,
+//   highlights .......................... newest edit wins per note / entry / verse (a delete counts)
 //   high scores ......................... highest wins
+//   journeys ............................ per journey, newest edit wins
 //   friends ............................. union by id
 //   streak .............................. whichever side read most recently
 //   check-in days ........................ union (so a streak built on two devices adds up)
@@ -109,6 +112,27 @@ function mergeStates(local, cloud) {
   });
 
   out.gameData = Object.assign({}, cloud.gameData, local.gameData);
+
+  // Your own notes, saved verses and highlights: entry by entry, the newer edit wins. Deleted ones
+  // are kept as markers, so they stay deleted. (Only when either side has them; see readOn below.)
+  const newest = (l, c, field) => {
+    const m = Object.assign({}, c || {});
+    Object.entries(l || {}).forEach(([k, v]) => { if (!m[k] || ((v && v[field]) || 0) >= (m[k][field] || 0)) m[k] = v; });
+    return m;
+  };
+  if (local.freeNotes || cloud.freeNotes) out.freeNotes = newest(local.freeNotes, cloud.freeNotes, 'updatedAt');
+  if (local.savedVerses || cloud.savedVerses) {
+    const l = local.savedVerses || {}, c = cloud.savedVerses || {};
+    out.savedVerses = { sections: newest(l.sections, c.sections, 'updatedAt'), items: newest(l.items, c.items, 'updatedAt') };
+  }
+  if (local.highlights || cloud.highlights) {
+    const l = local.highlights || {}, c = cloud.highlights || {};
+    out.highlights = {};
+    new Set([...Object.keys(c), ...Object.keys(l)]).forEach(k => { out.highlights[k] = newest(l[k], c[k], 'at'); });
+  }
+
+  // Journeys (journeys.js): per journey, the newer edit wins, so a restart isn't undone.
+  out.journeys = typeof JourneyLogic !== 'undefined' ? JourneyLogic.merge(local.journeys, cloud.journeys) : Object.assign({}, cloud.journeys, local.journeys);
 
   out.highScores = {};
   new Set([...Object.keys(cloud.highScores || {}), ...Object.keys(local.highScores || {})]).forEach(k => {

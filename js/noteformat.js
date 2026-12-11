@@ -9,6 +9,8 @@
 //   ---                      a divider line
 //   ===page===               a page break: a dashed bar on screen, a real page break when printed
 //   **bold**   *italic*
+//   {blue:text}              coloured text (red, orange, green, blue, purple, gold)
+//   Luke 1:5-7               a Bible reference: a link you can tap when the notes are shown
 //
 // Notes stay plain text, so they still sync, merge, search and export like before.
 // Text is always escaped before any markup is added, so a note can never inject HTML.
@@ -24,12 +26,67 @@ const NoteFormat = (() => {
   // The text must hug the stars (no space just inside them), so "2 * 3 * 4" stays as written.
   const BOLD = /\*\*([^*\s](?:[^*\n]*[^*\s])?)\*\*/g;
   const ITALIC = /(^|[^*\w])\*([^*\s](?:[^*\n]*[^*\s])?)\*(?!\*)/g;
-  const inline = s => s.replace(BOLD, '<strong>$1</strong>').replace(ITALIC, '$1<em>$2</em>');
+  // Coloured text. The colour is always one of these names, so it can only ever be a class name.
+  const COLORS = ['gold', 'orange', 'red', 'purple', 'blue', 'green'];
+  const COLOR = new RegExp(`\\{(${COLORS.join('|')}):([^{}\\n]+)\\}`, 'g');
+  const inline = s => s.replace(BOLD, '<strong>$1</strong>').replace(ITALIC, '$1<em>$2</em>')
+    .replace(COLOR, '<span class="nf-c nf-c-$1">$2</span>');
+
+  // ---------- Bible references ----------
+  // "Luke 1:5-7", "1 John 4:8, 10", "Psalm 23" inside some text -> links (toHtml with { refs: true }).
+  let refRe = null;
+  function refRegex() {
+    if (refRe) return refRe;
+    const names = typeof BOOKS !== 'undefined' ? BOOKS.map(b => b[0]) : [];
+    if (!names.length) return null;
+    const alt = names.concat('Psalm').sort((a, b) => b.length - a.length).join('|');
+    refRe = new RegExp(`(^|[^\\w])((?:${alt}) \\d{1,3}(?::\\d{1,3}(?:[-\u2013]\\d{1,3})?(?:, ?\\d{1,3}(?:[-\u2013]\\d{1,3})?(?![\\d:]))*)?)(?![\\w:])`, 'g');
+    return refRe;
+  }
+  // "Luke 1:5-7, 9" -> { book, chapter, verses: [5,6,7,9] } (verses is empty for a whole chapter), or null.
+  function parsePassage(text) {
+    const m = String(text == null ? '' : text).trim().replace(/\u2013/g, '-').replace(/\s+/g, ' ')
+      .match(/^((?:[1-3] ?)?[A-Za-z][A-Za-z .]*?)\.? (\d{1,3})(?:[:.] ?(\d[\d, -]*))?$/);
+    if (!m || typeof BOOKS === 'undefined') return null;
+    const name = m[1].toLowerCase().replace(/\./g, '').replace(/^([1-3]) ?/, '$1 ').replace(/^song of songs$/, 'song of solomon').replace(/^psalm$/, 'psalms');
+    const row = BOOKS.find(([b]) => b.toLowerCase() === name)
+      || (name.replace(/^[1-3] /, '').length >= 2 && BOOKS.find(([b]) => b.toLowerCase().startsWith(name)));
+    const chapter = Number(m[2]);
+    if (!row || chapter < 1 || chapter > row[1]) return null;
+    const max = typeof verseCount === 'function' ? verseCount(row[0], chapter) : 176;
+    const verses = new Set();
+    for (const part of (m[3] || '').split(',').map(p => p.replace(/\s/g, '')).filter(Boolean)) {
+      const r = part.match(/^(\d+)(?:-(\d+))?$/);
+      if (!r) return null;
+      const a = Number(r[1]), b = Number(r[2] || r[1]);
+      if (a < 1 || b < a || b > max) return null;
+      for (let v = a; v <= b; v++) verses.add(v);
+    }
+    return { book: row[0], chapter, verses: [...verses].sort((a, b) => a - b) };
+  }
+  // [5,6,7,9] -> "5-7, 9"
+  function verseList(verses) {
+    const out = [];
+    Array.from(new Set(verses)).sort((a, b) => a - b).forEach(v => {
+      const last = out[out.length - 1];
+      if (last && v === last[1] + 1) last[1] = v; else out.push([v, v]);
+    });
+    return out.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ');
+  }
+  const refLabel = (book, chapter, verses) => `${book} ${chapter}${verses && verses.length ? ':' + verseList(verses) : ''}`;
+  // Adds links to HTML made by toHtml, touching only the text between tags.
+  function linkRefs(html) {
+    const re = refRegex();
+    if (!re) return html;
+    return html.split(/(<[^>]*>)/).map(part => (part.startsWith('<') ? part
+      : part.replace(re, (m, pre, ref) => (parsePassage(ref) ? `${pre}<button type="button" class="nf-ref" data-ref="${ref}">${ref}</button>` : m)))).join('');
+  }
 
   const isRule = t => /^-{3,}$/.test(t);
 
   // ---------- notes -> HTML ----------
-  function toHtml(text) {
+  // opts.refs: make Bible references tappable (buttons with data-ref).
+  function toHtml(text, opts) {
     const lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
     const out = [];
     let para = [];
@@ -76,7 +133,8 @@ const NoteFormat = (() => {
       para.push(line);
     }
     closePara();
-    return out.join('');
+    const html = out.join('');
+    return opts && opts.refs ? linkRefs(html) : html;
   }
 
   // ---------- notes -> plain text (for cards and previews: no markers) ----------
@@ -85,7 +143,7 @@ const NoteFormat = (() => {
       const t = l.trim();
       if (t === PAGE || isRule(t)) return '';
       return l.replace(/^#{1,2}\s+/, '').replace(/^>\s?/, '').replace(/^[-*]\s+/, '\u2022 ')
-        .replace(BOLD, '$1').replace(ITALIC, '$1$2');
+        .replace(COLOR, '$2').replace(BOLD, '$1').replace(ITALIC, '$1$2');
     }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
@@ -112,6 +170,25 @@ const NoteFormat = (() => {
       return { text: before + pre + snippet + post + after, caret: before.length + pre.length + snippet.length + 2 };
     }
     return { text: before + snippet + after, caret: before.length + snippet.length };
+  }
+
+  // Colours the selected text (color null: takes the colour off). A selection over several lines
+  // colours each line on its own, leaving the "- ", "> " or "## " at its start alone.
+  // Returns { text, start, end } with the same words still selected.
+  function colorize(text, start, end, color) {
+    text = String(text == null ? '' : text);
+    start = Math.max(0, Math.min(start, text.length)); end = Math.max(start, Math.min(end, text.length));
+    // Selecting the words inside {blue:words} means the whole thing.
+    const open = text.slice(0, start).match(/\{[a-z]+:$/);
+    if (open && text[end] === '}') { start -= open[0].length; end += 1; }
+    const body = text.slice(start, end).replace(COLOR, '$2');
+    if (color && !COLORS.includes(color)) color = null;
+    const next = !color ? body : body.split('\n').map(line => {
+      const m = line.match(/^(\s*(?:#{1,2}\s+|>\s?|[-*]\s+|\d+[.)]\s+)?)(.*?)(\s*)$/);
+      const words = m[2].replace(/[{}]/g, '');
+      return words ? `${m[1]}{${color}:${words}}${m[3]}` : line;
+    }).join('\n');
+    return { text: text.slice(0, start) + next + text.slice(end), start, end: start + next.length };
   }
 
   // ---------- quoting verses ----------
@@ -154,7 +231,7 @@ const NoteFormat = (() => {
   // A printable document: a title, then the formatted notes.
   const printHtml = (title, text) => `<h1 class="nf-print-title">${esc(title)}</h1>` + toHtml(text);
 
-  return { PAGE, SNIPPETS, toHtml, toPlain, insertAt, verseQuote, answerBlock, today, printHtml };
+  return { PAGE, SNIPPETS, COLORS, colorize, parsePassage, verseList, refLabel, toHtml, toPlain, insertAt, verseQuote, answerBlock, today, printHtml };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { NoteFormat };

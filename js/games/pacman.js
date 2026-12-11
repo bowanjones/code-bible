@@ -40,8 +40,9 @@ const MannaMazeLogic = (() => {
   const CFG = Object.freeze({
     COLS, ROWS, lives: 3,
     speed: 4.6, hazardSpeed: 3.5, fleeSpeed: 2.3,    // tiles per second
-    power: 7, release: [1, 4, 7, 10],                // power seconds; when each hazard leaves the den
-    catchDist: 0.62, quailAfter: 60, quailTime: 9,
+    dayOne: 0.8, perDay: 0.065,                      // hazards start at 80% of full speed and quicken each day
+    power: 9, release: [2, 8, 15, 24],               // power seconds; when each hazard leaves the den (on day 1)
+    catchDist: 0.55, quailAfter: 60, quailTime: 9,
     door: { x: 7, y: 6 }, den: { x: 7, y: 8 }
   });
 
@@ -60,10 +61,13 @@ const MannaMazeLogic = (() => {
     return '#S-'.includes(BASE[y][x]);
   };
 
-  function newState(rng) {
+  // opts.day: start on a later day (trying again where you lost). opts.ease: see ArcadeUtil.ease.
+  function newState(rng, opts) {
+    opts = opts || {};
     const s = {
+      ease: opts.ease || 0,
       cfg: CFG, rng: rng || Math.random,
-      day: 1, lives: CFG.lives, score: 0, over: false, started: false,
+      day: opts.day || 1, lives: CFG.lives, score: 0, over: false, started: false,
       t: 0, dying: 0, cause: null, combo: 0, power: 0, quail: null, quailDone: false
     };
     newDay(s);
@@ -82,7 +86,7 @@ const MannaMazeLogic = (() => {
     const looks = ['serpent', 'scorpion', 'serpent', 'scorpion'];
     s.hazards = looks.map((look, i) => ({
       id: i, look, x: CFG.door.x, y: CFG.door.y, dir: i % 2 ? 'left' : 'right', t: 0,
-      inDen: true, wait: CFG.release[i] / (1 + (s.day - 1) * 0.15), fright: false
+      inDen: true, wait: CFG.release[i] / (1 + (s.day - 1) * 0.4), fright: false
     }));
     s.power = 0; s.combo = 0;
   }
@@ -111,7 +115,7 @@ const MannaMazeLogic = (() => {
     } else if (v === 2) {
       s.grid[p.y][p.x] = 0;
       s.score += 50;
-      s.power = Math.max(2.5, CFG.power - (s.day - 1) * 0.6);
+      s.power = Math.max(2.5, CFG.power - (s.day - 1) * 0.9);
       s.combo = 0;
       s.hazards.forEach(h => { if (!h.inDen) { h.fright = true; if (h.t > 0) { const d = DIRS[h.dir]; h.x = wrapX(h.x + d[0]); h.y += d[1]; h.t = 1 - h.t; h.dir = OPP[h.dir]; } } });
       ev.push('power');
@@ -157,7 +161,7 @@ const MannaMazeLogic = (() => {
       if (h.wait <= 0) { h.inDen = false; h.x = CFG.door.x; h.y = CFG.door.y; h.t = 0; h.dir = s.rng() < 0.5 ? 'left' : 'right'; h.fright = false; }
       return;
     }
-    const speed = (h.fright ? CFG.fleeSpeed : CFG.hazardSpeed) * (1 + (s.day - 1) * 0.06);
+    const speed = (h.fright ? CFG.fleeSpeed : CFG.hazardSpeed) * (CFG.dayOne + (s.day - 1) * CFG.perDay) * (1 - s.ease);
     h.t += Math.min(speed, CFG.speed * 0.95) * dt;
     if (h.t === 0 || !open(h.x, h.y, h.dir)) { h.dir = chooseDir(s, h); h.t = 0; }
     while (h.t >= 1) {
@@ -231,9 +235,10 @@ const MannaMazeLogic = (() => {
 
 GameRegistry.register({
   id: 'pacman',
+  arcade: true,
   title: 'Manna Maze',
   sub: 'Gather manna in the wilderness',
-  mount(container) {
+  mount(container, opts) {
     const L = MannaMazeLogic, C = L.CFG;
     const CELL = 24, W = C.COLS * CELL, H = C.ROWS * CELL;
 
@@ -256,18 +261,30 @@ GameRegistry.register({
     let state, overlay, overShown, shown = '', pops = [], colors = null, colorAge = 0;
     let best = ArcadeUtil.bestScore('pacman');
 
+    // A calm palette for each theme: one floor, one wall colour with a slightly darker edge, soft
+    // manna, and the player and the creatures in stronger colours so they stand out.
+    const PALETTES = {
+      light: { floor: '#f4ecdb', wall: '#ddcba6', edge: '#c4ad80', manna: '#ffffff', mannaShade: 'rgba(120,90,40,0.35)', den: 'rgba(120,90,40,0.07)', gate: '#c4ad80', halo: 'rgba(63,106,143,0.22)', ink: '#22303f', arrow: '140,100,35' },
+      dark: { floor: '#1b2130', wall: '#2e3648', edge: '#3d475c', manna: '#f2eee2', mannaShade: 'rgba(0,0,0,0.5)', den: 'rgba(255,255,255,0.04)', gate: '#56617a', halo: 'rgba(160,200,240,0.25)', ink: '#f1f4f7', arrow: '255,255,255' }
+    };
     function readColors() {
-      colors = {
-        floor: ArcadeUtil.css('--parchment-raised', '#f7f8f3'),
-        wall: ArcadeUtil.css('--brass-tint', '#f1e6d2'),
-        edge: ArcadeUtil.css('--brass', '#a9793f'),
-        ink: ArcadeUtil.css('--ink', '#22303f'),
-        dark: document.body.classList.contains('theme-dark')
-      };
+      const dark = document.body.classList.contains('theme-dark');
+      colors = Object.assign({ dark }, PALETTES[dark ? 'dark' : 'light']);
     }
 
-    function reset() {
-      state = L.newState();
+    const DAYS = [
+      { text: 'When the dew that lay was gone up, behold, upon the face of the wilderness there lay a small round thing, as small as the hoar frost on the ground', ref: 'Exodus 16:14' },
+      { text: 'This is the bread which the LORD hath given you to eat', ref: 'Exodus 16:15' },
+      { text: 'He that gathered much had nothing over, and he that gathered little had no lack', ref: 'Exodus 16:18' },
+      { text: 'They gathered it every morning, every man according to his eating: and when the sun waxed hot, it melted', ref: 'Exodus 16:21' },
+      { text: 'On the sixth day they gathered twice as much bread', ref: 'Exodus 16:22' },
+      { text: 'Six days ye shall gather it; but on the seventh day, which is the sabbath, in it there shall be none', ref: 'Exodus 16:26' },
+      { text: 'It was like coriander seed, white; and the taste of it was like wafers made with honey', ref: 'Exodus 16:31' },
+      { text: 'And the children of Israel did eat manna forty years, until they came to a land inhabited', ref: 'Exodus 16:35' }
+    ];
+    // Losing starts the same day again, not the whole wilderness.
+    function reset(day) {
+      state = L.newState(undefined, { day: day || 1, ease: ArcadeUtil.ease('pacman', day || 1) });
       if (overlay) { overlay.remove(); overlay = null; }
       overShown = false; shown = ''; pops = [];
       updateHud();
@@ -285,39 +302,50 @@ GameRegistry.register({
 
     function showEnd() {
       const isNewBest = ArcadeUtil.saveScore('pacman', state.score);
+      ArcadeUtil.report('pacman', 'lost');
       if (isNewBest) best = state.score;
+      ArcadeUtil.lostLevel('pacman', state.day);
       const days = state.day - 1;
       overlay = ArcadeUtil.showResult(stage, {
         game: 'Manna Maze', score: state.score, isNewBest, best,
         title: days > 0 ? `You gathered manna for ${days} day${days === 1 ? '' : 's'}.` : 'The wilderness was hard today.',
         text: state.cause === 'scorpion' ? 'A scorpion caught you.' : 'A fiery serpent caught you.',
         verse: '“He that gathered much had nothing over, and he that gathered little had no lack; they gathered every man according to his eating.” (Exodus 16:18)',
-        button: 'Gather again', onRestart: reset
+        lost: true, onRestart: () => reset(state.day)
       });
     }
 
     // ---- drawing ----
+    // Walls are drawn as solid joined blocks, with a thin edge only where they meet the path,
+    // so the maze reads as a few calm shapes instead of a grid of boxes.
+    const isWall = (x, y) => y >= 0 && y < C.ROWS && x >= 0 && x < C.COLS && L.MAP[y][x] === '#';
     function drawMaze() {
       ctx.fillStyle = colors.floor; ctx.fillRect(0, 0, W, H);
-      for (let y = 0; y < C.ROWS; y++) {
-        for (let x = 0; x < C.COLS; x++) {
-          const ch = L.MAP[y][x];
-          if (ch === '#') {
-            ctx.fillStyle = colors.wall;
-            ArcadeUtil.roundRect(ctx, x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2, 6); ctx.fill();
-            ctx.strokeStyle = colors.edge; ctx.globalAlpha = 0.8; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1;
-          } else if (ch === 'S' || ch === '-') {
-            ctx.fillStyle = colors.dark ? 'rgba(255,255,255,0.05)' : 'rgba(120,90,40,0.08)';
-            ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
-            if (ch === '-') { ctx.fillStyle = colors.edge; ctx.fillRect(x * CELL + 3, y * CELL + CELL / 2 - 2, CELL - 6, 4); }
-          }
+      ctx.fillStyle = colors.wall;
+      for (let y = 0; y < C.ROWS; y++) for (let x = 0; x < C.COLS; x++) if (isWall(x, y)) ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+      ctx.strokeStyle = colors.edge; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let y = 0; y < C.ROWS; y++) for (let x = 0; x < C.COLS; x++) {
+        if (!isWall(x, y)) continue;
+        const x0 = x * CELL, y0 = y * CELL, x1 = x0 + CELL, y1 = y0 + CELL;
+        if (y > 0 && !isWall(x, y - 1)) { ctx.moveTo(x0, y0 + 1); ctx.lineTo(x1, y0 + 1); }
+        if (y < C.ROWS - 1 && !isWall(x, y + 1)) { ctx.moveTo(x0, y1 - 1); ctx.lineTo(x1, y1 - 1); }
+        if (x > 0 && !isWall(x - 1, y)) { ctx.moveTo(x0 + 1, y0); ctx.lineTo(x0 + 1, y1); }
+        if (x < C.COLS - 1 && !isWall(x + 1, y)) { ctx.moveTo(x1 - 1, y0); ctx.lineTo(x1 - 1, y1); }
+      }
+      ctx.stroke();
+      for (let y = 0; y < C.ROWS; y++) for (let x = 0; x < C.COLS; x++) {
+        const ch = L.MAP[y][x];
+        if (ch === 'S' || ch === '-') {
+          ctx.fillStyle = colors.den; ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+          if (ch === '-') { ctx.fillStyle = colors.gate; ctx.fillRect(x * CELL + 3, y * CELL + CELL / 2 - 1.5, CELL - 6, 3); }
         }
       }
     }
 
     function drawTunnel(now) {                                   // soft arrows at the two tunnel mouths
       const y = L.TUNNEL * CELL + CELL / 2, a = 0.35 + Math.sin(now / 400) * 0.15;
-      ctx.fillStyle = colors.dark ? `rgba(255,255,255,${a})` : `rgba(140,100,35,${a})`;
+      ctx.fillStyle = `rgba(${colors.arrow},${a})`;
       [[5, -1], [W - 5, 1]].forEach(([x, d]) => { ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + d * 5, y); ctx.lineTo(x, y + 6); ctx.closePath(); ctx.fill(); });
     }
 
@@ -326,9 +354,8 @@ GameRegistry.register({
         for (let x = 0; x < C.COLS; x++) {
           const v = state.grid[y][x], cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2;
           if (v === 1) {                                   // a flake of manna, white like coriander seed
-            ctx.fillStyle = '#fffdf2';
-            ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
-            ctx.strokeStyle = colors.dark ? 'rgba(255,255,255,0.55)' : 'rgba(140,100,35,0.9)'; ctx.lineWidth = 1.4; ctx.stroke();
+            ctx.fillStyle = colors.mannaShade; ctx.beginPath(); ctx.arc(cx + 0.8, cy + 1.2, 3.4, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = colors.manna; ctx.beginPath(); ctx.arc(cx, cy, 3.4, 0, Math.PI * 2); ctx.fill();
           } else if (v === 2) {                            // the bronze serpent on a pole
             const glow = 0.6 + Math.sin(now / 220) * 0.3;
             ctx.save(); ctx.shadowColor = '#e0a948'; ctx.shadowBlur = 10 * glow;
@@ -361,6 +388,7 @@ GameRegistry.register({
         ctx.beginPath(); ctx.arc(cx, cy, 10 + (1 - k) * 14, 0, Math.PI * 2); ctx.stroke();
       }
       const step = s.player.moving ? Math.sin(now / 70) * 1.5 : 0;
+      ctx.fillStyle = colors.halo; ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2); ctx.fill();   // "this is you"
       ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.ellipse(cx, cy + 9, 8, 3, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#3f6a8f'; ArcadeUtil.roundRect(ctx, cx - 7, cy - 3 + step * 0.3, 14, 12, 5); ctx.fill();   // robe
       ctx.fillStyle = '#c99a6b'; ctx.beginPath(); ctx.arc(cx, cy - 6, 5, 0, Math.PI * 2); ctx.fill();            // head
@@ -386,7 +414,7 @@ GameRegistry.register({
     function drawBody(h, cx, cy, now, scale) {
       const fleeing = h.fright && state.power > 0;
       const ending = fleeing && state.power < 2 && Math.floor(now / 160) % 2 === 0;
-      const main = fleeing ? (ending ? '#e8e0cf' : '#8aa0b8') : h.look === 'serpent' ? '#d2452b' : '#7a4a2a';
+      const main = fleeing ? (ending ? '#e8e0cf' : '#8aa0b8') : h.look === 'serpent' ? '#d2452b' : colors.dark ? '#c4834a' : '#7a4a2a';
       ctx.save(); ctx.translate(cx, cy); ctx.scale(scale, scale);
       if (h.look === 'serpent') {
         ctx.strokeStyle = main; ctx.lineWidth = 6; ctx.lineCap = 'round';
@@ -397,6 +425,7 @@ GameRegistry.register({
         }
         ctx.stroke();
         ctx.fillStyle = main; ctx.beginPath(); ctx.ellipse(8, -3, 6, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(30,20,15,0.45)'; ctx.lineWidth = 1; ctx.stroke();
         if (!fleeing) { ctx.fillStyle = '#f2b134'; ctx.beginPath(); ctx.arc(-4, 2, 1.6, 0, Math.PI * 2); ctx.arc(2, 4, 1.6, 0, Math.PI * 2); ctx.fill(); }
         ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(10, -5, 2, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(10.5, -5, 1, 0, Math.PI * 2); ctx.fill();
@@ -407,7 +436,8 @@ GameRegistry.register({
           ctx.beginPath(); ctx.moveTo(-2, i * 3); ctx.lineTo(-9, i * 4 + k); ctx.moveTo(2, i * 3); ctx.lineTo(9, i * 4 - k); ctx.stroke();
         }
         ctx.fillStyle = main; ctx.beginPath(); ctx.ellipse(0, 1, 5, 7, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.lineWidth = 3; ctx.lineCap = 'round';             // the curled tail
+        ctx.strokeStyle = 'rgba(30,20,15,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.strokeStyle = main; ctx.lineWidth = 3; ctx.lineCap = 'round';             // the curled tail
         ctx.beginPath(); ctx.moveTo(0, 7); ctx.quadraticCurveTo(0, 14, 6, 11); ctx.quadraticCurveTo(9, 6, 5, 4); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(-3, -6); ctx.lineTo(-7, -10); ctx.moveTo(3, -6); ctx.lineTo(7, -10); ctx.stroke();
         ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-2, -3, 1.6, 0, Math.PI * 2); ctx.arc(2, -3, 1.6, 0, Math.PI * 2); ctx.fill();
@@ -469,7 +499,15 @@ GameRegistry.register({
       if (ev.includes('sent-home')) pops.push({ text: '+' + 100 * Math.pow(2, state.combo), x: px, y: py, life: 1 });
       if (ev.includes('quail-appears')) ArcadeUtil.toast(stage, 'Quail in the evening! (Exodus 16:13)');
       if (ev.includes('day-done')) ArcadeUtil.toast(stage, 'Day ' + state.day + ' gathered!');
-      if (ev.includes('day')) ArcadeUtil.toast(stage, ev.includes('sabbath') ? 'The Sabbath: rest! +250 (Exodus 16:26)' : state.day % 7 === 6 ? 'Day 6: gather twice as much!' : 'Day ' + state.day, 2200);
+      if (ev.includes('day')) {
+        const rested = ev.includes('sabbath'), gathered = rested ? state.day - 2 : state.day - 1;
+        ArcadeUtil.wonLevel('pacman', gathered);
+        if (!(opts && opts.journey)) ArcadeUtil.verseCard(stage, {
+          kicker: rested ? 'The Sabbath: rest' : `Day ${gathered} gathered`, title: `Day ${state.day}`, verse: DAYS[Math.min(gathered, DAYS.length) - 1],
+          note: rested ? 'Rested on the seventh day: +250' : state.day % 7 === 6 ? 'The sixth day: every flake counts double.' : ''
+        });
+        ArcadeUtil.report('pacman', 'won');             // a whole day's manna gathered (a Journey moves on)
+      }
       if (ev.includes('bitten') && navigator.vibrate) { try { navigator.vibrate(80); } catch (e) { /* not supported */ } }
       updateHud();
       if (state.over && !overShown) { overShown = true; setTimeout(() => { if (state.over && !overlay) showEnd(); }, 300); }

@@ -208,7 +208,7 @@
     // ------------------------------------------------------------ Matthew 11-13
     {
       id: 'mt-parables',
-      title: 'Parables of the Kingdom',
+      title: 'Who Is Jesus? Doubts, Opposition & Parables',
       range: 'Matthew 11–13',
       color: 'brass',
       beats: [

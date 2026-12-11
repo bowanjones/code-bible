@@ -46,6 +46,7 @@ test('Flappy Dove plays end to end: flap, score, find the olive leaf, crash, fly
   await expect(page.locator('.game-card[data-game="flappy"]')).not.toHaveClass(/stub-game/);   // no longer "In the works"
   await page.locator('.game-card[data-game="flappy"]').click();
   await expectView(page, 'view-arcade');
+  await page.click('#glGo');
   const hud = page.locator('.arcade-hud-bar');
   await expect(page.locator('.arcade-canvas')).toBeVisible();
   await expect(hud).toContainText('Tap to start');

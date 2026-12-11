@@ -3,6 +3,7 @@
 // A "game" is just: { id, title, sub, mount(container) }
 //   - id: matches the data-game attribute on its .game-card button in index.html
 //   - title/sub: shown in the arcade view header when the game is opened
+//   - arcade: true for a canvas game that should fill the screen (js/games/layer.js)
 //   - mount(container): builds the game's DOM/canvas inside `container` and
 //     returns { unmount() } to clean up (stop loops, remove listeners) when
 //     the player backs out. Returning nothing is fine if there's nothing to clean up.

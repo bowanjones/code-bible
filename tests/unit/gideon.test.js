@@ -12,18 +12,19 @@ const seeded = ArcadeUtil.seeded;
 const DT = 1 / 30;
 const run = (s, sec) => { const ev = []; for (let t = 0; t < sec && !s.over; t += DT) ev.push(...L.step(s, DT)); return ev; };
 const waitFor = (s, want, max = 20) => { for (let t = 0; t < max && s.guard !== want; t += DT) L.step(s, DT); };
+const camp = seed => { const s = L.newState(seeded(seed)); L.startSneak(s); return s; };
 const repeatRound = s => { run(s, 10); [...s.seq].forEach(a => L.press(s, a)); };
 
 test("Gideon's 300 is registered", () => { const g = GameRegistry.get('gideon'); assert.ok(g && !g.stub); });
 
 test('the watchman looks away, turns, looks, and looks away again', () => {
-  const s = L.newState(seeded(1));
+  const s = camp(1);
   const ev = run(s, 12);
   ['guard:turning', 'guard:looking', 'guard:away'].forEach(e => assert.ok(ev.includes(e), e));
 });
 
 test('moving while he looks away gets closer; moving while he looks slips back', () => {
-  const s = L.newState(seeded(2));
+  const s = camp(2);
   assert.equal(L.advance(s, 0), 'moved');
   assert.equal(s.pos[0], 1);
   waitFor(s, 'looking');
@@ -33,7 +34,7 @@ test('moving while he looks away gets closer; moving while he looks slips back',
 });
 
 test('all three companies in place: on to the signals', () => {
-  const s = L.newState(seeded(3));
+  const s = camp(3);
   let res;
   for (let i = 0; i < 3; i++) for (let k = 0; k < C.steps; k++) { waitFor(s, 'away'); res = L.advance(s, i); }
   assert.equal(res, 'placed');
@@ -76,4 +77,48 @@ test('the last signal is the real order of Judges 7:20, ending in the shout; the
   assert.ok(ev.includes('fled'));
   assert.equal(s.over, true);
   assert.ok(s.score > 1000);
+});
+
+// ---- part 0: the water ----
+const DTW = 1 / 30;
+const tick = (s, sec, each) => { const ev = []; for (let t = 0; t < sec && s.phase === 'water'; t += DTW) { if (each) each(s); ev.push(...L.step(s, DTW)); } return ev; };
+
+test('it begins at the water: men come down to drink, and you can only tell them apart once they drink', () => {
+  const s = L.newState(seeded(7));
+  assert.equal(s.phase, 'water');
+  tick(s, 0.6);
+  const walking = s.men.find(m => m.state === 'walk');
+  assert.ok(walking);
+  assert.equal(L.chooseMan(s, walking.id), 'early');
+  tick(s, 3);
+  assert.ok(L.drinking(s).length > 0);
+});
+
+test('choosing a man who laps keeps him; choosing one who kneels is a mistake and he goes home', () => {
+  const s = L.newState(seeded(8));
+  tick(s, 6);
+  const lapper = L.drinking(s).find(m => m.lapper), kneeler = L.drinking(s).find(m => !m.lapper);
+  assert.ok(lapper && kneeler);
+  assert.equal(L.tapMan(s, lapper.x + 4, lapper.y - 6), 'kept');
+  assert.equal(s.kept, 1);
+  assert.equal(L.chooseMan(s, kneeler.id), 'wrong');
+  assert.equal(s.wrongTaps, 1);
+  assert.equal(kneeler.state, 'home');
+});
+
+test('a lapper left alone goes home too, and counts as missed', () => {
+  const s = L.newState(seeded(9));
+  const ev = tick(s, 12);
+  assert.ok(ev.includes('missed'));
+  assert.ok(s.missedLappers > 0);
+});
+
+test('thirty chosen (three hundred men): on to the camp of Midian', () => {
+  const s = L.newState(seeded(10));
+  const ev = tick(s, 240, x => L.drinking(x).filter(m => m.lapper).forEach(m => L.chooseMan(x, m.id)));
+  assert.equal(s.kept, L.CFG.keep);
+  assert.equal(s.phase, 'sneak');
+  assert.equal(s.wrongTaps, 0);
+  assert.ok(s.score > 0);
+  assert.ok(ev.length >= 0);
 });

@@ -97,9 +97,19 @@ function renderStoryHome() {
   const runs = typeof bookSection === 'function' ? books.map(bookSection).filter((sec, i, all) => sec && sec !== all[i - 1]) : [];
   const headed = runs.length > 0 && new Set(runs).size === runs.length;
   let lastSection = null;
+  // Chronological: headings by date instead, and a way to the chapter-by-chapter timeline.
+  const byDate = StoryEngine.pathId() === 'chronological' && typeof STORY_DATE_HEADINGS !== 'undefined';
+  if (byDate) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.innerHTML = 'Dates are approximate. <button type="button" class="link-btn" id="openTimeline">See every chapter by date</button>';
+    p.querySelector('button').onclick = () => { nav.bibleMode = 'timeline'; showTab('bible'); };
+    list.appendChild(p);
+  }
   StoryEngine.pathBooks().forEach(book => {
     const sec = headed ? bookSection(book) : null;
     if (sec && sec !== lastSection) list.appendChild(sectionHeading(sec.name));
+    if (byDate && STORY_DATE_HEADINGS[book]) list.appendChild(sectionHeading(STORY_DATE_HEADINGS[book]));
     lastSection = sec;
     list.appendChild(storyBookRow(book));
   });
@@ -108,6 +118,14 @@ function renderStoryHome() {
   document.getElementById('storyComingSoon').textContent = count < 66
     ? `The Story covers ${count} of the Bible’s 66 books so far, with more on the way. Every book is open to read in the Bible tab, and reading any chapter there opens that book here early.`
     : '';
+}
+
+// What a stop is called. A reading of a whole chapter uses the chapter's own summary
+// (chapter-info.js), so the Story and the Bible tab always describe a chapter the same way.
+function beatLabel(beat) {
+  if (beat.type !== 'read' || beat.verses || !beat.chapters || beat.chapters.length !== 1 || typeof chapterInfo !== 'function') return beat.label;
+  const [book, ch] = beat.chapters[0], info = chapterInfo(book, ch);
+  return info ? `Read ${book === 'Psalms' ? 'Psalm' : book} ${ch} \u2014 ${info}` : beat.label;
 }
 
 function sectionHeading(text) {
@@ -386,7 +404,7 @@ function renderUpNext() {
     return;
   }
   const draw = n => {
-    const label = n.beat.label || 'Loading…';
+    const label = n.beat.label ? beatLabel(n.beat) : 'Loading…';
     upNext.innerHTML = `
       <div class="up-next-card">
         <p class="eyebrow" style="margin:0 0 4px;">Up next &middot; ${escapeText(n.arc.title)}</p>
@@ -536,7 +554,7 @@ function renderArcBeats() {
     row.innerHTML = `
       <div class="chk${complete ? ' done' : ''}">${complete ? '&#10003;' : unlocked ? (vi + 1) : '&#128274;'}</div>
       <div style="flex:1;">
-        <div class="row-title">${escapeText(beat.label)}</div>
+        <div class="row-title">${escapeText(beatLabel(beat))}</div>
       </div>
       ${canAct ? `<button class="secondary-btn beat-action" type="button" style="margin:0; width:auto; padding:8px 12px;">${beatActionLabel(beat)}</button>` : ''}`;
     const btn = row.querySelector('.beat-action');

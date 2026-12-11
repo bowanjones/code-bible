@@ -254,7 +254,7 @@ test.describe('formatting, preview and printing', () => {
     await page.click('#hubTabs [data-hubtab="notes"]');
     const card = page.locator('#notesList .note-card', { hasText: 'burning bush' });
     await expect(card).toContainText('The burning bush');
-    await expect(card).toContainText('\u2022 God calls Moses');
+    await expect(card.locator('li')).toHaveText('God calls Moses');
     await expect(card).not.toContainText('##');
     await expect(card).not.toContainText('> ');
   });

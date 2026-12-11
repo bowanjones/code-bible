@@ -9,6 +9,7 @@
 
 GameRegistry.register({
   id: 'gardentrail',
+  arcade: true,
   title: 'Garden Trail',
   sub: 'Eat the good fruit freely — but stay clear of the tree of the knowledge of good and evil.',
   mount(container) {
@@ -17,16 +18,21 @@ GameRegistry.register({
     const hint = document.createElement('p');
     hint.className = 'hint';
     hint.style.margin = '0 0 10px';
-    hint.textContent = 'Use the arrows (or arrow keys) to move. Eat the good fruit to grow — but the tree of the knowledge of good and evil is not to be touched.';
+    hint.textContent = 'Swipe (or use the arrow keys) to turn. Eat the good fruit to grow — but the tree of the knowledge of good and evil is not to be touched.';
 
     const hud = ArcadeUtil.makeHud();
-    const canvas = ArcadeUtil.makeCanvas(COLS * CELL, ROWS * CELL);
-    const ctx = canvas.getContext('2d');
+    const W = COLS * CELL, H = ROWS * CELL;
+    const canvas = ArcadeUtil.makeCanvas(W, H, { hidpi: true });
+    const ctx = ArcadeUtil.context(canvas);
+    const stage = ArcadeUtil.makeStage(canvas);
 
     container.appendChild(hint);
     container.appendChild(hud.el);
-    container.appendChild(canvas);
+    container.appendChild(stage);
 
+    // The trail moves one square every START_MS at first, and quickens with each fruit to FULL_MS.
+    const START_MS = 210, FULL_MS = 90;
+    let slow = 1, started = false;
     let snake, dir, nextDir, fruit, forbidden, score, fruitEaten, alive, tickMs, acc, overlay;
     let best = typeof Storage !== 'undefined' ? Storage.getHighScore('gardentrail') : 0;
 
@@ -54,7 +60,9 @@ GameRegistry.register({
       score = 0;
       fruitEaten = 0;
       alive = true;
-      tickMs = 150;
+      slow = 1 + ArcadeUtil.ease('gardentrail', 1);
+      tickMs = START_MS * slow;
+      started = false;
       acc = 0;
       if (overlay) { overlay.remove(); overlay = null; }
       placeFruit();
@@ -72,6 +80,7 @@ GameRegistry.register({
       // No reversing straight back into your own trail.
       if (snake.length > 1 && dx === -dir.x && dy === -dir.y) return;
       nextDir = { x: dx, y: dy };
+      started = true;
     }
 
     function step() {
@@ -91,7 +100,7 @@ GameRegistry.register({
         grew = true;
         placeFruit();
         if (fruitEaten % 5 === 0) placeForbidden();
-        tickMs = Math.max(90, 150 - fruitEaten * 3);
+        tickMs = Math.max(FULL_MS, START_MS - fruitEaten * 5) * slow;
       }
       if (!grew) snake.pop();
       updateHud();
@@ -105,19 +114,19 @@ GameRegistry.register({
       const messages = {
         wall: "You wandered past the garden's edge.",
         self: 'You tangled in your own trail.',
-        forbidden: '\u201cOf every tree of the garden thou mayest freely eat: but of the tree of the knowledge of good and evil, thou shalt not eat of it: for in the day that thou eatest thereof thou shalt surely die.\u201d (Genesis 2:16-17) You touched it.'
+forbidden: 'You touched the tree that was not to be touched.'
       };
+      ArcadeUtil.lostLevel('gardentrail', 1);
+      if (score >= 10) ArcadeUtil.wonLevel('gardentrail', 1);
       setTimeout(() => {
-        overlay = document.createElement('div');
-        overlay.className = 'quiz-result';
-        overlay.innerHTML = `
-          <div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Garden Trail</div>
-          <div class="score">${score}</div>
-          ${isNewBest ? '<p style="color:var(--good);font-weight:700;margin:0 0 6px;">\u2b50 New high score!</p>' : `<p class="hint" style="margin:0 0 6px;">Best: ${best}</p>`}
-          <p class="hint">${messages[reason] || ''}</p>`;
-        overlay.appendChild(ArcadeUtil.makeOverlayButton('Play again', reset));
-        container.appendChild(overlay);
-      }, 60);
+        if (alive || overlay) return;
+        overlay = ArcadeUtil.showResult(stage, {
+          game: 'Garden Trail', score, scoreLabel: 'fruit', isNewBest, best, lost: true,
+          title: messages[reason],
+          verse: '“Of every tree of the garden thou mayest freely eat: But of the tree of the knowledge of good and evil, thou shalt not eat of it” (Genesis 2:16-17)',
+          onRestart: reset
+        });
+      }, 350);
     }
 
     // The tree of the knowledge of good and evil — not a fruit, since it's
@@ -228,7 +237,7 @@ GameRegistry.register({
       const bad = ArcadeUtil.css('--bad', '#a8452f');
 
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(0, 0, W, H);
 
       ctx.strokeStyle = line;
       ctx.lineWidth = 1;
@@ -239,6 +248,10 @@ GameRegistry.register({
       if (forbidden) drawTree(forbidden.x, forbidden.y, bad, true);
 
       drawSnake();
+      if (!started && alive) {
+        ctx.fillStyle = 'rgba(20,30,45,0.78)'; ArcadeUtil.roundRect(ctx, W / 2 - 120, 60, 240, 34, 12); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Swipe to set off', W / 2, 82); ctx.textAlign = 'start';
+      }
     }
 
     function handleDir(d) {
@@ -257,13 +270,21 @@ GameRegistry.register({
       else if (e.key === 'ArrowDown') trySetDir(0, 1);
       else if (e.key === 'ArrowLeft') trySetDir(-1, 0);
       else if (e.key === 'ArrowRight') trySetDir(1, 0);
-      else if (e.key === ' ' || e.key === 'Spacebar') { if (!alive) reset(); }
     }
     window.addEventListener('keydown', onKeyDown);
 
+    const unbindSwipe = ArcadeUtil.bindSwipe(canvas, {
+      onSwipe: handleDir,
+      onTap: p => {                                    // a tap turns toward that side of the trail's head
+        const dx = p.x - (snake[0].x + 0.5) * CELL, dy = p.y - (snake[0].y + 0.5) * CELL;
+        handleDir(dir.x ? (dy > 0 ? 'down' : 'up') : (dx > 0 ? 'right' : 'left'));
+      }
+    });
+
     reset();
+    const unfit = ArcadeUtil.autoFit(canvas, container);
     const stop = ArcadeUtil.loop(dt => {
-      if (alive) {
+      if (alive && started) {
         acc += dt * 1000;
         while (acc >= tickMs && alive) { step(); acc -= tickMs; }
       }
@@ -273,8 +294,11 @@ GameRegistry.register({
     return {
       unmount() {
         stop();
+        unbindSwipe();
+        unfit();
         window.removeEventListener('keydown', onKeyDown);
-      }
+      },
+      _state: () => ({ snake, dir, nextDir, alive, score, tickMs, started, set(o) { if (o.snake) snake = o.snake; if (o.fruit) fruit = o.fruit; } })
     };
   }
 });

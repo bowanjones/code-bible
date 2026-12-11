@@ -27,7 +27,8 @@ const nav = {
   chapter: null,
   detailTab: 'scripture',
   detailBeat: null,    // chapter-game beat (matching/quiz) that opened the detail view
-  detailBack: null     // optional override for the detail view's back button
+  detailBack: null,    // { label, go } when a chapter was opened from somewhere other than its book's list
+  bibleMode: 'books'   // the Bible tab: 'books' | 'timeline' | 'compare'
 };
 
 let lastStoryListView = 'view-story';   // 'view-story' | 'view-storybook' | 'view-arc' — where Story back buttons return
@@ -210,7 +211,80 @@ if (typeof window !== 'undefined') window.addEventListener('resize', () => reser
 
 // ---------- view / tab switching ----------
 
+// Where you were on each screen, so a back arrow returns you to the same spot (not the top).
+// Opening something new still starts at the top; only goBack() restores.
+const scrollSpots = {};
+let shownKey = null, goingBack = false, spotTimer = null;
+
+function viewKey(id) {
+  if (id === 'view-library') return `${id}:${nav.bibleMode}`;
+  if (id === 'view-chapters') return `${id}:${nav.book}`;
+  if (id === 'view-storybook') return `${id}:${currentStoryBook}`;
+  if (id === 'view-arc') return `${id}:${currentArcId}`;
+  if (id === 'view-detail') return `${id}:${nav.book} ${nav.chapter}`;
+  return id;
+}
+
+function goBack(go) {
+  goingBack = true;
+  try { go(); } finally { goingBack = false; }
+}
+
+// Some screens fill in a moment after they open (search results, scripture), so keep trying briefly
+// until the page is tall enough, unless the reader scrolls or leaves first.
+function restoreSpot(id, key) {
+  const y = scrollSpots[key];
+  const row = () => (id === 'view-library' && nav.bibleMode === 'books' && nav.book ? document.querySelector(`#bookList .row[data-book="${nav.book}"]`)
+    : id === 'view-chapters' && nav.chapter ? document.querySelector(`#chapterList .row[data-ch="${nav.chapter}"]`) : null);
+  window.scrollTo(0, y || 0);
+  // The book or chapter just left is always in view, even if it was reached another way.
+  const el = row();
+  if (el) {
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight - 90) el.scrollIntoView({ block: 'center' });
+    return;
+  }
+  let tries = 0;
+  const stop = () => { clearInterval(spotTimer); ['wheel', 'touchstart', 'keydown'].forEach(e => window.removeEventListener(e, stop)); };
+  if (!y || Math.abs(window.scrollY - y) < 3) return;
+  ['wheel', 'touchstart', 'keydown'].forEach(e => window.addEventListener(e, stop, { passive: true }));
+  spotTimer = setInterval(() => {
+    if (shownKey !== key || ++tries > 25) { stop(); return; }
+    window.scrollTo(0, y);
+    if (Math.abs(window.scrollY - y) < 3) stop();
+  }, 60);
+}
+
+// The screen on show now, as something a back arrow can return to: { label, go }.
+// null when the ordinary back arrow (chapter -> its book's list) is the right one.
+function backTarget() {
+  const active = document.querySelector('.view.active'), id = active && active.id;
+  if (id === 'view-hub') { const t = nav.hubTab; return { label: 'Library', go: () => { nav.hubTab = t; showTab('hub'); } }; }
+  if (id === 'view-friends') return { label: 'Friends', go: () => showTab('friends') };
+  if (id === 'view-story') return { label: 'Story', go: () => showTab('story') };
+  if (id === 'view-library') {
+    const mode = nav.bibleMode;
+    if (mode === 'books' && !$('bookSearch').value.trim()) return null;
+    return { label: { books: 'Search', timeline: 'Timeline', compare: 'Compare' }[mode], go: () => { nav.bibleMode = mode; showTab('bible'); } };
+  }
+  if (id === 'view-compare') {
+    const was = { refs: Compare.refs.slice(), title: Compare.title, back: Compare.back };
+    return { label: 'Comparison', go: () => { Object.assign(Compare, was); setActiveNav('bible'); Compare.render(); showView('view-compare'); } };
+  }
+  if (id === 'view-detail') {
+    const was = { book: nav.book, chapter: nav.chapter, tab: nav.detailTab, beat: nav.detailBeat, back: nav.detailBack };
+    return { label: `${was.book} ${was.chapter}`, go: () => goToChapterTab(was.book, was.chapter, was.tab, was.beat, { back: was.back }) };
+  }
+  if (id === 'view-story-read' && storyReadBeat) {
+    const beat = storyReadBeat, [b, c] = beat.chapters ? beat.chapters[0] : [null, null];
+    return { label: 'Story', go: () => { setActiveNav('story'); openStoryRead(b, c, beat); } };
+  }
+  return null;
+}
+
 function showView(id) {
+  if (shownKey) scrollSpots[shownKey] = window.scrollY;
+  clearInterval(spotTimer);
   // Leaving the arcade view always tears down the running game, and leaving a page stops read-aloud.
   if (id !== 'view-arcade') unmountCurrentGame();
   if (typeof ReadAloud !== 'undefined' && ReadAloud.playing) ReadAloud.stop();
@@ -224,7 +298,8 @@ function showView(id) {
   if (id === 'view-story' || id === 'view-storybook' || id === 'view-arc') lastStoryListView = id;
   updateSplitUi();
   reserveBottomSpace();
-  window.scrollTo(0, 0);
+  shownKey = viewKey(id);
+  if (goingBack) restoreSpot(id, shownKey); else window.scrollTo(0, 0);
 }
 
 function setActiveNav(tab) {
@@ -241,7 +316,7 @@ function showTab(tab) {
   setActiveNav(tab);
   switch (tab) {
     case 'bible':
-      renderLibrary($('bookSearch').value);
+      renderBible();
       showView('view-library');
       break;
     case 'hub':
@@ -401,7 +476,7 @@ function openStoryRead(book, chapter, beat) {
 
   const isSummary = beat.type === 'summary';
   $('storyReadTitle').textContent = isSummary ? beat.label : `${book} ${chapter}`;
-  $('storyReadLabel').textContent = isSummary ? 'Chapter recap' : beat.label;
+  $('storyReadLabel').textContent = isSummary ? 'Chapter recap' : beatLabel(beat);
 
   const tabs = $('storyReadTabs');
   const btnScripture = tabs.querySelector('[data-tab="scripture"]');
@@ -562,6 +637,22 @@ function continueTarget() {
   return { book: BOOKS[bi][0], chapter: ch, next: true };
 }
 
+// The Bible tab has three ways in: the list of books, a timeline by date (timeline.js), and
+// passages side by side (compare.js).
+function renderBible() {
+  const mode = nav.bibleMode;
+  document.querySelectorAll('#bibleModes .seg-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === mode);
+    b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  });
+  $('bibleBooks').hidden = mode !== 'books';
+  $('bibleTimeline').hidden = mode !== 'timeline';
+  $('bibleCompare').hidden = mode !== 'compare';
+  if (mode === 'timeline') Timeline.render($('bibleTimeline'));
+  else if (mode === 'compare') Compare.renderHome($('bibleCompare'));
+  else renderLibrary($('bookSearch').value);
+}
+
 function renderLibrary(filter) {
   const doneKeys = Object.keys(Storage.state.progress).filter(k => Storage.state.progress[k]);
   const list = $('bookList');
@@ -660,6 +751,7 @@ function renderLibrary(filter) {
     const read = readByBook[book] || 0;
     const row = document.createElement('div');
     row.className = 'row';
+    row.dataset.book = book;
     row.innerHTML = `
       ${progressRing(read / count, 30, `${book}: ${read} of ${count} chapters read`)}
       <div style="flex:1;">
@@ -749,11 +841,12 @@ function renderChapterList() {
     const hasPack = !!Storage.getPack(key);
     const row = document.createElement('div');
     row.className = 'row';
+    row.dataset.ch = c;
     row.innerHTML = `
       <div class="chk${done ? ' done' : ''}">${done ? '&#10003;' : ''}</div>
       <div style="flex:1;">
         <div class="row-title">${escapeText(book)} ${c}</div>
-        <div class="row-sub">${done ? 'Read' : 'Not read yet'}</div>
+        <div class="row-sub">${done ? 'Read \u00B7 ' : ''}${escapeText(chapterInfo(book, c))}</div>
       </div>
       ${hasPack ? '<span class="badge">Game</span>' : ''}
       <div class="row-arrow">&rsaquo;</div>`;
@@ -765,23 +858,97 @@ function renderChapterList() {
 // Bridge used by story.js and notes.js: open a chapter's detail view on a
 // given tab ('notes' | 'scripture' | 'game'). `beat` is set when a Story
 // matching/quiz beat launched this, so a "Mark complete" bar can show.
-function goToChapterTab(book, chapter, tab, beat) {
+// opts.back: what the back arrow returns to ({ label, go }, or null for the book's chapter list).
+// Left out, it's wherever the chapter was opened from.
+function goToChapterTab(book, chapter, tab, beat, opts) {
+  const same = $('view-detail').classList.contains('active') && nav.book === book && nav.chapter === chapter;
+  const back = opts && 'back' in opts ? opts.back : same ? nav.detailBack : backTarget();
   nav.book = book;
   nav.chapter = chapter;
   nav.detailTab = tab || 'scripture';
   nav.detailBeat = beat || null;
-  nav.detailBack = beat ? () => goBackToStoryList(beat) : null;
+  nav.detailBack = beat ? { label: 'Story', go: () => goBackToStoryList(beat) } : back;
   activeStoryBeat = beat || null;
   setActiveNav(beat ? 'story' : 'bible');
   if (!beat) { Storage.state.lastOpened = { book, chapter, at: Date.now() }; Storage.save(); }
 
   $('detailTitle').textContent = `${book} ${chapter}`;
-  $('backLabel').textContent = beat ? 'Story' : book;
+  $('backLabel').textContent = nav.detailBack ? nav.detailBack.label : book;
   renderDetail();
   showView('view-detail');
 }
 
+// The chapter before (dir -1) or after (dir 1), running on from one book into the next.
+function adjacentChapter(book, chapter, dir) {
+  const i = BOOKS.findIndex(b => b[0] === book), c = chapter + dir;
+  if (i < 0) return null;
+  if (c >= 1 && c <= BOOKS[i][1]) return { book, chapter: c };
+  const next = BOOKS[i + dir];
+  return next ? { book: next[0], chapter: dir > 0 ? 1 : next[1] } : null;
+}
+
+function turnChapter(dir) {
+  const to = !nav.detailBeat && adjacentChapter(nav.book, nav.chapter, dir);
+  if (!to) return false;
+  goToChapterTab(to.book, to.chapter, nav.detailTab, null, { back: nav.detailBack });
+  const body = $('detailBody');
+  body.classList.remove('turn-next', 'turn-prev');
+  void body.offsetWidth;                                   // restart the slide
+  body.classList.add(dir > 0 ? 'turn-next' : 'turn-prev');
+  return true;
+}
+
+function renderChapterArrows() {
+  [['prevChapterTop', -1, 'Previous'], ['nextChapterTop', 1, 'Next']].forEach(([id, dir, word]) => {
+    const to = !nav.detailBeat && adjacentChapter(nav.book, nav.chapter, dir), b = $(id);
+    b.style.visibility = to ? '' : 'hidden';
+    if (to) { b.title = `${to.book} ${to.chapter}`; b.setAttribute('aria-label', `${word} chapter: ${to.book} ${to.chapter}`); }
+  });
+}
+
+// The same two arrows under the text, saying what each chapter is about.
+function chapterFooter() {
+  const el = document.createElement('div');
+  el.className = 'ch-foot';
+  el.innerHTML = [[-1, 'prev', '&larr; Previous'], [1, 'next', 'Next &rarr;']].map(([dir, cls, word]) => {
+    const to = adjacentChapter(nav.book, nav.chapter, dir);
+    return to ? `<button type="button" class="ch-foot-btn ${cls}" data-turn="${dir}"><small>${word}</small><b>${escapeText(to.book)} ${to.chapter}</b><span>${escapeText(chapterInfo(to.book, to.chapter))}</span></button>` : '<span></span>';
+  }).join('');
+  el.querySelectorAll('[data-turn]').forEach(b => { b.onclick = () => turnChapter(Number(b.dataset.turn)); });
+  return el;
+}
+
+// Swipe left or right on the scripture (or use the arrow keys) to turn the chapter. Swipes that start
+// at the very edge are left to the phone's own back gesture, and slanted ones are just scrolling.
+function bindChapterSwipe() {
+  const el = $('detailBody');
+  const canTurn = () => nav.detailTab === 'scripture' && !nav.detailBeat;
+  let from = null;
+  el.addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    from = canTurn() && e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && !e.target.closest('input, textarea, select, .note-composer, .note-fab-bar, .split-right')
+      ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+  }, { passive: true });
+  el.addEventListener('touchmove', e => { if (e.touches.length > 1) from = null; }, { passive: true });
+  el.addEventListener('touchcancel', () => { from = null; });
+  el.addEventListener('touchend', e => {
+    if (!from) return;
+    const t = e.changedTouches[0], dx = t.clientX - from.x, dy = t.clientY - from.y, quick = Date.now() - from.at < 800;
+    from = null;
+    const selecting = window.getSelection && String(window.getSelection()).length > 0;
+    if (quick && !selecting && Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) turnChapter(dx < 0 ? 1 : -1);
+  });
+  document.addEventListener('keydown', e => {
+    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!$('view-detail').classList.contains('active') || !canTurn()) return;
+    if (e.target.closest && e.target.closest('input, textarea, select, [role="slider"], [role="tablist"]')) return;
+    if ([...document.querySelectorAll('.modal-overlay, .tutorial-overlay, .aa-menu')].some(m => getComputedStyle(m).display !== 'none')) return;
+    if (turnChapter(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault();
+  });
+}
+
 function renderDetail() {
+  renderChapterArrows();
   const { book, chapter } = nav;
   const key = Storage.key(book, chapter);
   if (splitOn() && nav.detailTab === 'notes') nav.detailTab = 'scripture';   // the notes are already beside it
@@ -823,7 +990,18 @@ function renderDetail() {
   const drawTab = target => {
     if (nav.detailTab === 'notes') VerseNotes.renderPanel(target, book, chapter);
     else if (nav.detailTab === 'game') renderChapterGame(target, book, chapter);
-    else VerseNotes.renderScripture(target, book, chapter);
+    else {
+      const info = document.createElement('p'), text = document.createElement('div'), also = document.createElement('div');
+      info.className = 'chapter-info';
+      info.textContent = chapterInfo(book, chapter);
+      target.append(info, text, also);
+      VerseNotes.renderScripture(text, book, chapter);
+      Compare.renderAlso(also, book, chapter);
+    }
+    if (nav.detailTab !== 'game') {
+      if (nav.detailTab === 'notes') { const inner = target; target = document.createElement('div'); inner.after(target); }   // the notes redraw themselves
+      target.appendChild(chapterFooter());
+    }
   };
   if (splitOn()) {
     panel.className = 'split-grid';
@@ -934,6 +1112,7 @@ function renderHub() {
 }
 
 function renderGameCards() {
+  if (typeof JourneyUI !== 'undefined') JourneyUI.renderRow($('hubJourneys'));
   document.querySelectorAll('.game-card[data-game]').forEach(card => {
     const id = card.dataset.game;
     const game = GameRegistry.get(id);
@@ -993,7 +1172,7 @@ function renderDevotionalsList() {
     row.className = 'row devotional-list-row';
     row.innerHTML = `
       <div style="flex:1;">
-        <div class="row-title">${escapeText(beat.label)}</div>
+        <div class="row-title">${escapeText(beatLabel(beat))}</div>
         <div class="row-sub">${escapeText(arc.title)}</div>
       </div>
       ${saved ? '<span class="devotional-badge">Written</span>' : ''}
@@ -1008,9 +1187,9 @@ function openDevotionalModal(beat) {
   const body = $('devotionalModalBody');
   body.innerHTML = `
     <p class="eyebrow" style="margin:0 0 4px;">Devotional</p>
-    <h2 class="serif" style="margin:0 0 12px; font-size:18px;">${escapeText(beat.label)}</h2>
+    <h2 class="serif" style="margin:0 0 12px; font-size:18px;">${escapeText(beatLabel(beat))}</h2>
     <div id="devotionalModalEditor"></div>`;
-  renderDevotionalEditor($('devotionalModalEditor'), beat, () => renderDevotionalsList());
+  renderDevotionalEditor($('devotionalModalEditor'), beat, () => renderHub());
   $('devotionalModal').style.display = 'flex';
 }
 
@@ -1018,13 +1197,13 @@ function closeDevotionalModal() {
   $('devotionalModal').style.display = 'none';
 }
 
-// All notes in one list: verse notes, devotional responses, and general chapter notes.
+// All notes in one list: verse notes, your own notes, devotional responses, and general chapter notes.
 function collectAllNotes() {
   const items = [];
   Storage.allVerseNotes().forEach(n => {
     const [book, chapter] = splitChapterKey(n.chapterKey);
     items.push({
-      kind: 'verse', book, chapter, verses: n.verses, text: n.text,
+      kind: 'verse', book, chapter, verses: n.verses, text: n.text, color: n.color,
       time: n.updatedAt || n.createdAt || 0, id: n.id,
       ref: `${book} ${chapter}:${formatVerseList(n.verses)}`
     });
@@ -1037,6 +1216,9 @@ function collectAllNotes() {
       ref: hasRef ? `Devotional \u00B7 ${d.book} ${d.chapter}` : `Devotional \u00B7 ${d.label || 'Recap'}`
     });
   });
+  Storage.allFreeNotes().forEach(n => {
+    items.push({ kind: 'free', verses: [], title: n.title, text: n.text, color: n.color, time: n.updatedAt, id: n.id, ref: 'My note' });
+  });
   Object.keys(Storage.state.notes || {}).forEach(k => {
     const text = (Storage.state.notes[k] || '').trim();
     if (!text) return;
@@ -1046,47 +1228,7 @@ function collectAllNotes() {
   return items;
 }
 
-function renderHubNotes() {
-  const items = collectAllNotes();
-  $('hubNotesSortRow').style.display = items.length ? 'flex' : 'none';
-  document.querySelectorAll('[data-hubsort]').forEach(b => {
-    b.classList.toggle('active', b.dataset.hubsort === hubSort);
-  });
-
-  if (hubSort === 'book') {
-    items.sort((a, b) => {
-      const ai = a.book ? bookIndex(a.book) : 999, bi = b.book ? bookIndex(b.book) : 999;
-      return (ai - bi) || ((a.chapter || 0) - (b.chapter || 0)) || ((a.verses[0] || 0) - (b.verses[0] || 0));
-    });
-  } else {
-    items.sort((a, b) => b.time - a.time);
-  }
-
-  const list = $('notesList');
-  list.innerHTML = items.length ? '' : '<p class="hint">Nothing saved yet. Notes you take while reading will show up here.</p>';
-  items.forEach(item => {
-    const card = document.createElement('div');
-    card.className = 'note-card' + (item.book ? ' note-card-link' : '');
-    card.innerHTML = `
-      <div class="note-card-top">
-        <span class="note-card-ref">${escapeText(item.ref)}</span>
-        <button class="note-card-del" type="button" title="Delete">&times;</button>
-      </div>
-      <p class="note-card-text">${escapeText(item.kind === 'general' ? NoteFormat.toPlain(item.text) : item.text)}</p>`;
-    if (item.book) {
-      card.onclick = () => goToChapterTab(item.book, item.chapter, item.kind === 'general' ? 'notes' : 'scripture');
-    }
-    card.querySelector('.note-card-del').onclick = (e) => {
-      e.stopPropagation();
-      if (!confirm('Delete this note?')) return;
-      if (item.kind === 'verse') Storage.deleteVerseNote(item.book, item.chapter, item.id);
-      else if (item.kind === 'devotional') Storage.deleteDevotional(item.id);
-      else Storage.setNotes(item.book, item.chapter, '');
-      renderHubNotes();
-    };
-    list.appendChild(card);
-  });
-}
+function renderHubNotes() { Notebook.render(); }
 
 // =====================================================================
 // ARCADE / GAME HOST
@@ -1097,19 +1239,26 @@ function unmountCurrentGame() {
     try { currentGame.instance.unmount(); } catch (e) { /* ignore a game's cleanup error */ }
   }
   currentGame = null;
+  ArcadeUtil._holds.clear();
+  GameLayer.close();                       // gives the page its scrolling back
 }
 
 // Bridge used by story.js and the Library: mount a registered game.
 //   opts.returnTab: 'story' | 'hub' — where Back goes
 //   opts.beat: the Story beat that launched it (enables "Mark complete")
+//   opts.again: the same game starting over, so no start card and the same way back
+// Arcade games open in the full-screen layer (js/games/layer.js); puzzles stay on the page.
 function openArcadeGame(gameId, opts) {
   opts = opts || {};
   const game = GameRegistry.get(gameId);
   if (!game) { toast('That game isn\u2019t available yet.'); return; }
 
+  // Where the reader was in the Games list, to put them back there afterwards.
+  const listY = $('view-arcade').classList.contains('active') ? (arcadeReturn.listY || 0) : $('view-hub').classList.contains('active') ? window.scrollY : 0;
   unmountCurrentGame();
   activeStoryBeat = opts.beat || null;
-  arcadeReturn = { tab: opts.returnTab || 'hub', beat: opts.beat || null };
+  arcadeReturn = { tab: opts.returnTab || 'hub', beat: opts.beat || null, journey: opts.journey || null, listY, gameId };
+  if (!opts.journey && typeof JourneyUI !== 'undefined') JourneyUI.leaving();   // a game played on its own never moves a journey on
   setActiveNav(arcadeReturn.tab === 'story' ? 'story' : 'hub');
 
   $('arcadeTitle').textContent = game.title || gameId;
@@ -1128,6 +1277,11 @@ function openArcadeGame(gameId, opts) {
     bar.style.display = '';
     bar.innerHTML = beatBarHtml(opts.beat, done);
     bindBeatBar(bar, opts.beat, done, leaveArcade);
+  } else if (opts.journey && typeof JourneyUI !== 'undefined') {
+    // A Journey's chapter: winning moves the journey on (journeys.js), and Back returns to the journey.
+    bar.style.display = '';
+    bar.innerHTML = JourneyUI.barHtml(opts.journey);
+    JourneyUI.bindBar(bar, opts.journey);
   } else {
     bar.style.display = 'none';
     bar.innerHTML = '';
@@ -1136,12 +1290,21 @@ function openArcadeGame(gameId, opts) {
   const mount = $('arcadeMount');
   mount.innerHTML = '';
   showView('view-arcade');
+  if (game.arcade) GameLayer.open(game.title || gameId);
   try {
-    currentGame = { instance: game.mount(mount) || {} };
+    currentGame = { id: gameId, instance: game.mount(mount, { journey: !!opts.journey }) || {} };
+    if (game.arcade) GameLayer.ready(mount, { beat: !!opts.beat, skipStart: !!opts.again });
   } catch (e) {
     console.error('Game failed to start:', gameId, e);
     mount.innerHTML = '<p class="hint">This game hit an error while starting. Try again, or pick another.</p>';
   }
+}
+
+// The pause menu's "Start over": the same game from the top, with the same way back.
+function restartArcadeGame() {
+  const { tab, beat, journey, gameId } = arcadeReturn;
+  if (journey) JourneyUI.play(journey.id, journey.index, true);
+  else openArcadeGame(gameId, { returnTab: tab, beat, again: true });
 }
 
 // The bar above a Story game. "Continue" marks it done and goes straight on to the next stop
@@ -1168,13 +1331,15 @@ function bindBeatBar(bar, beat, done, back) {
 }
 
 function leaveArcade() {
-  const { tab, beat } = arcadeReturn;
+  const { tab, beat, journey, listY } = arcadeReturn;
+  if (journey && typeof JourneyUI !== 'undefined') { unmountCurrentGame(); JourneyUI.open(journey.id); return; }
   unmountCurrentGame();
   activeStoryBeat = null;
   if (tab === 'story') {
     goBackToStoryList(beat);
   } else {
     showTab('hub');
+    if (listY) window.scrollTo(0, listY);
   }
 }
 
@@ -1421,7 +1586,7 @@ function refreshAfterSync() {
   applyTextSize(Storage.state.textSize || 'medium');
   const active = document.querySelector('.view.active');
   const tabs = { 'view-story': 'story', 'view-library': 'bible', 'view-hub': 'hub', 'view-friends': 'friends', 'view-settings': 'settings' };
-  if (active && tabs[active.id]) showTab(tabs[active.id]);
+  if (active && tabs[active.id]) { const y = window.scrollY; showTab(tabs[active.id]); window.scrollTo(0, y); }   // stay where the reader was
   else if (active && active.id === 'view-storybook' && currentStoryBook) renderStoryBook();
 }
 
@@ -1712,9 +1877,9 @@ function init() {
   });
 
   // Story
-  $('backFromStoryBook').onclick = () => showTab('story');
-  $('backFromArc').onclick = () => { if (currentStoryBook) openStoryBook(currentStoryBook); else showTab('story'); };
-  $('backFromStoryRead').onclick = () => goBackToStoryList(storyReadBeat);
+  $('backFromStoryBook').onclick = () => goBack(() => showTab('story'));
+  $('backFromArc').onclick = () => goBack(() => { if (currentStoryBook) openStoryBook(currentStoryBook); else showTab('story'); });
+  $('backFromStoryRead').onclick = () => goBack(() => goBackToStoryList(storyReadBeat));
   $('storyReadNextBtn').onclick = storyReadNext;
   $('storyReadCatchUpBtn').onclick = storyReadCatchUp;
   document.querySelectorAll('#storyReadTabs .seg-btn').forEach(b => {
@@ -1723,11 +1888,13 @@ function init() {
 
   // Bible tab
   $('bookSearch').oninput = e => renderLibrary(e.target.value);
-  $('backToLibrary').onclick = () => showTab('bible');
-  $('backToChapters').onclick = () => {
-    if (nav.detailBack) { nav.detailBack(); return; }
-    openBook(nav.book);
-  };
+  document.querySelectorAll('#bibleModes .seg-btn').forEach(b => { b.onclick = () => { nav.bibleMode = b.dataset.mode; showTab('bible'); }; });
+  $('backToLibrary').onclick = () => goBack(() => { nav.bibleMode = 'books'; showTab('bible'); });
+  $('backToChapters').onclick = () => goBack(() => { if (nav.detailBack) nav.detailBack.go(); else openBook(nav.book); });
+  $('backFromCompare').onclick = () => goBack(() => { if (Compare.back) Compare.back.go(); else { nav.bibleMode = 'compare'; showTab('bible'); } });
+  $('prevChapterTop').onclick = () => turnChapter(-1);
+  $('nextChapterTop').onclick = () => turnChapter(1);
+  bindChapterSwipe();
   $('markBookUnreadBtn').onclick = () => {
     if (!confirm(`Mark every chapter of ${nav.book} as unread?`)) return;
     for (let c = 1; c <= chapterCount(nav.book); c++) delete Storage.state.progress[Storage.key(nav.book, c)];
@@ -1766,9 +1933,11 @@ function init() {
   document.querySelectorAll('[data-hubsort]').forEach(b => {
     b.onclick = () => { hubSort = b.dataset.hubsort; renderHubNotes(); };
   });
+  Notebook.init();
   $('closeDevotionalModal').onclick = closeDevotionalModal;
   $('devotionalModal').onclick = e => { if (e.target === $('devotionalModal')) closeDevotionalModal(); };
-  $('backFromArcade').onclick = leaveArcade;
+  $('backFromArcade').onclick = () => goBack(leaveArcade);
+  $('backFromJourney').onclick = () => goBack(() => { nav.hubTab = 'games'; showTab('hub'); });
 
   // Settings
   $('backFromSettings').onclick = () => showTab(nav.prevTab || 'story');

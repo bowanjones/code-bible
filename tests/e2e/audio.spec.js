@@ -1,5 +1,5 @@
 // Listening: read-aloud goes verse by verse and highlights each one, with pause, skip, speed and
-// stop; and the real-voice link goes to the book's free LibriVox recording. The browser's speech
+// stop. (The real-voice link is switched off: REAL_VOICE_ENABLED in js/audio.js.) The browser's speech
 // engine is replaced by a stand-in that "speaks" instantly, so the test is fast and silent.
 const { test, expect, startApp, tab, expectView } = require('./helpers/fixtures');
 
@@ -76,10 +76,9 @@ test('the Story reading reads only its own verses, to the end', async ({ page })
   expect(await page.evaluate(() => window.__spoken.length)).toBe(8);           // Genesis 1:1-8 only
 });
 
-test('the real-voice link goes to the book’s free LibriVox recording', async ({ page }) => {
+test('the real-voice link is switched off for now; Listen stays', async ({ page }) => {
   await startApp(page);
   await openGenesis1(page);
-  const link = page.locator('#detailBody .la-human');
-  await expect(link).toHaveAttribute('href', 'https://librivox.org/bible-kjv-01-03-genesis-exodus-and-leviticus/');
-  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(page.locator('#detailBody [data-la="play"]')).toBeVisible();
+  await expect(page.locator('#detailBody .la-human')).toHaveCount(0);
 });

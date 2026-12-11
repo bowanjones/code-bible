@@ -26,7 +26,9 @@ const CACHE_URLS = [
   'js/games/registry.js',
   'js/games.js',
   'js/games/arcade-engine.js',
+  'js/games/layer.js',
   'js/games/wordgames.js',
+  'js/games/catchword.js',
   'js/games/creationsort.js',
   'js/games/gardentrail.js',
   'js/games/farmplot.js',
@@ -42,9 +44,11 @@ const CACHE_URLS = [
   'js/games/towerdefense.js',
   'js/games/nehemiah.js',
   'js/games/commandments.js',
+  'js/games/calf.js',
   'js/games/noah.js',
   'js/games/jonah.js',
   'js/games/gideon.js',
+  'js/games/saulscamp.js',
   'js/games/swine.js',
   'js/games/stars.js',
   'js/bible.js',
@@ -69,6 +73,11 @@ const CACHE_URLS = [
   'js/book-info.js',
   'js/search.js',
   'js/crossrefs.js',
+  'js/chapter-info.js',
+  'js/timeline.js',
+  'js/compare.js',
+  'js/notebook.js',
+  'js/journeys.js',
   'js/app.js'
 ];
 

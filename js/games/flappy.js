@@ -19,8 +19,10 @@ const FlappyDoveLogic = (() => {
     gravity: 1100,               // pixels per second, per second
     flapVelocity: -340,          // an upward kick (negative = up)
     maxFall: 520,                // terminal velocity
-    speed: 120,                  // how fast the world scrolls left
-    pipeW: 58, gap: 150,         // width of a cloud/wave column, and the opening between them
+    startSpeed: 92, speed: 120,  // how fast the world scrolls left: at first, and from `fullAt` on
+    startGap: 200, gap: 150,     // the opening between cloud and wave: at first, and from `fullAt` on
+    fullAt: 14,                  // openings until it reaches full speed and the narrowest gap
+    pipeW: 58,                   // width of a cloud/wave column
     spacing: 210,                // distance from one column to the next
     water: 44,                   // height of the floodwater along the bottom
     doveX: 96, doveR: 13,        // where the dove sits, and her collision radius
@@ -32,6 +34,11 @@ const FlappyDoveLogic = (() => {
   const GAP_MIN = CFG.margin + CFG.gap / 2;
   const GAP_MAX = CFG.H - CFG.water - CFG.margin - CFG.gap / 2;
 
+  // Each opening is a little narrower, and the flight a little faster, until `fullAt`.
+  const ramp = n => Math.min(1, n / CFG.fullAt);
+  const gapFor = n => CFG.startGap + (CFG.gap - CFG.startGap) * ramp(n);
+  const speedFor = s => (CFG.startSpeed + (CFG.speed - CFG.startSpeed) * ramp(s.score)) * (1 - (s.ease || 0));
+
   function addPipe(s, x) {
     let gapY;
     if (s.lastGap === null) gapY = CFG.firstGap;
@@ -41,7 +48,7 @@ const FlappyDoveLogic = (() => {
       gapY = Math.max(GAP_MIN, Math.min(GAP_MAX, s.lastGap + shift));
     }
     s.lastGap = gapY;
-    s.pipes.push({ x, gapY, passed: false });
+    s.pipes.push({ x, gapY, gap: gapFor(s.made++) * (1 + (s.ease || 0) * 0.5), passed: false });
   }
 
   function fillPipes(s) {
@@ -51,13 +58,14 @@ const FlappyDoveLogic = (() => {
   }
 
   // rng: a function returning a number in [0, 1). Pass a seeded one in tests.
-  function newState(rng) {
+  // ease: 0, or a small share to slow things by after repeated losses (ArcadeUtil.ease).
+  function newState(rng, ease) {
     const s = {
       cfg: CFG, rng: rng || Math.random,
       y: CFG.firstGap, vy: 0,
       started: false, dead: false, cause: null,
       score: 0, leaf: false, t: 0,
-      pipes: [], lastGap: null
+      pipes: [], lastGap: null, made: 0, ease: ease || 0
     };
     fillPipes(s);
     return s;
@@ -80,7 +88,8 @@ const FlappyDoveLogic = (() => {
     s.vy = Math.min(s.vy + CFG.gravity * dt, CFG.maxFall);
     s.y += s.vy * dt;
     if (s.y - CFG.doveR < 0) { s.y = CFG.doveR; if (s.vy < 0) s.vy = 0; }   // the sky is a soft ceiling
-    s.pipes.forEach(p => { p.x -= CFG.speed * dt; });
+    const v = speedFor(s);
+    s.pipes.forEach(p => { p.x -= v * dt; });
 
     s.pipes.forEach(p => {
       if (!p.passed && p.x + CFG.pipeW < CFG.doveX - CFG.doveR) {
@@ -96,8 +105,8 @@ const FlappyDoveLogic = (() => {
     else {
       for (const p of s.pipes) {
         if (CFG.doveX + r > p.x && CFG.doveX - r < p.x + CFG.pipeW) {
-          if (s.y - r < p.gapY - CFG.gap / 2) { die(s, 'storm', events); break; }
-          if (s.y + r > p.gapY + CFG.gap / 2) { die(s, 'waves', events); break; }
+          if (s.y - r < p.gapY - p.gap / 2) { die(s, 'storm', events); break; }
+          if (s.y + r > p.gapY + p.gap / 2) { die(s, 'waves', events); break; }
         }
       }
     }
@@ -109,11 +118,12 @@ const FlappyDoveLogic = (() => {
   // The next opening the dove has not flown through yet.
   function nextPipe(s) { return s.pipes.find(p => p.x + CFG.pipeW >= CFG.doveX - CFG.doveR) || s.pipes[0]; }
 
-  return { CFG, GAP_MIN, GAP_MAX, newState, flap, step, nextPipe };
+  return { CFG, GAP_MIN, GAP_MAX, gapFor, speedFor, newState, flap, step, nextPipe };
 })();
 
 GameRegistry.register({
   id: 'flappy',
+  arcade: true,
   title: 'Flappy Dove',
   sub: 'Guide the dove home',
   mount(container) {
@@ -125,17 +135,18 @@ GameRegistry.register({
     hint.textContent = 'Tap, click, or press Space to flap. Fly through the gaps between the storm clouds and the rising waves. Pass ten and the dove finds an olive leaf (Genesis 8:11).';
 
     const hud = ArcadeUtil.makeHud();
-    const canvas = ArcadeUtil.makeCanvas(C.W, C.H);
-    const ctx = canvas.getContext('2d');
+    const canvas = ArcadeUtil.makeCanvas(C.W, C.H, { hidpi: true });
+    const ctx = ArcadeUtil.context(canvas);
+    const stage = ArcadeUtil.makeStage(canvas);
     container.appendChild(hint);
     container.appendChild(hud.el);
-    container.appendChild(canvas);
+    container.appendChild(stage);
 
     let state, overlay, overPending, shownScore, shownLeaf, shownDead, shownStarted;
     let best = typeof Storage !== 'undefined' ? Storage.getHighScore('flappy') : 0;
 
     function reset() {
-      state = L.newState();
+      state = L.newState(undefined, ArcadeUtil.ease('flappy', 1));
       if (overlay) { overlay.remove(); overlay = null; }
       overPending = false;
       shownScore = shownLeaf = shownDead = shownStarted = undefined;
@@ -161,30 +172,28 @@ GameRegistry.register({
       };
       const text = state.leaf
         ? '\u201cAnd the dove came in to him in the evening; and, lo, in her mouth was an olive leaf pluckt off: so Noah knew that the waters were abated from off the earth.\u201d (Genesis 8:11)'
-        : (messages[state.cause] || '');
+        : '';
+      if (state.leaf) ArcadeUtil.wonLevel('flappy', 1); else ArcadeUtil.lostLevel('flappy', 1);
       setTimeout(() => {
-        if (!state.dead) return;
-        overlay = document.createElement('div');
-        overlay.className = 'quiz-result';
-        overlay.innerHTML = `
-          <div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Flappy Dove</div>
-          <div class="score">${state.score}</div>
-          ${isNewBest && state.score > 0 ? '<p style="color:var(--good);font-weight:700;margin:0 0 6px;">\u2b50 New high score!</p>' : `<p class="hint" style="margin:0 0 6px;">Best: ${best}</p>`}
-          <p class="hint">${text}</p>`;
-        overlay.appendChild(ArcadeUtil.makeOverlayButton('Fly again', reset));
-        container.appendChild(overlay);
-      }, 60);
+        if (!state.dead || overlay) return;
+        overlay = ArcadeUtil.showResult(stage, {
+          game: 'Flappy Dove', score: state.score, isNewBest, best, lost: true,
+          title: state.leaf ? 'The dove found an olive leaf!' : messages[state.cause] || '',
+          verse: state.leaf ? text : '“But the dove found no rest for the sole of her foot, and she returned unto him into the ark” (Genesis 8:9)',
+          button: 'Fly again', onRestart: reset
+        });
+      }, 350);
     }
 
     // ---- drawing ----
     function cloud(x, y, w, h) {                         // a storm cloud hanging from the top
       ctx.fillStyle = '#4b5563';
-      ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = '#6b7280';
       const bumps = 3, br = w / (bumps * 2) + 3;
+      ctx.fillRect(x, y, w, Math.max(0, h - br));
+      ctx.fillStyle = '#6b7280';
       for (let i = 0; i < bumps; i++) {
         const cx = x + br + i * ((w - 2 * br) / (bumps - 1));
-        const cy = y + h;                                  // the rounded end faces the opening
+        const cy = y + h - br;                             // the rounded end faces the opening, and stops right at it
         ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
       }
     }
@@ -195,7 +204,7 @@ GameRegistry.register({
       ctx.fillStyle = sky; ctx.fillRect(0, 0, C.W, C.H);
 
       state.pipes.forEach(p => {
-        const top = p.gapY - C.gap / 2, bottom = p.gapY + C.gap / 2;
+        const top = p.gapY - p.gap / 2, bottom = p.gapY + p.gap / 2;
         cloud(p.x, 0, C.pipeW, top);                                            // storm cloud from above
         ctx.fillStyle = '#2f6f9f'; ctx.fillRect(p.x, bottom, C.pipeW, C.H - bottom);    // rising wave from below
         ctx.fillStyle = '#cfe8f7'; ctx.fillRect(p.x - 3, bottom, C.pipeW + 6, 6);
@@ -234,7 +243,7 @@ GameRegistry.register({
     }
 
     // ---- input and loop ----
-    const unbindPointer = ArcadeUtil.bindPointer(canvas, { onDown: flap });
+    const unbindPointer = ArcadeUtil.bindPointer(canvas, { onDown: flap }, { wide: true });
     function onKey(e) {
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
         e.preventDefault();
@@ -244,6 +253,7 @@ GameRegistry.register({
     window.addEventListener('keydown', onKey);
 
     reset();
+    const unfit = ArcadeUtil.autoFit(canvas, container);
     const stopLoop = ArcadeUtil.loop((dt, now) => {
       L.step(state, dt);
       updateHud();
@@ -252,7 +262,7 @@ GameRegistry.register({
     });
 
     return {
-      unmount() { stopLoop(); unbindPointer(); window.removeEventListener('keydown', onKey); },
+      unmount() { stopLoop(); unbindPointer(); unfit(); window.removeEventListener('keydown', onKey); },
       _state: () => state            // test hook: lets the browser tests read and steer the game
     };
   }

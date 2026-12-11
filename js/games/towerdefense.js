@@ -18,7 +18,9 @@
 
 const JerichoMarchLogic = (() => {
   const CFG = Object.freeze({
-    beat: 0.6,                          // seconds per beat (100 beats a minute)
+    beat: 0.6,                          // seconds per beat on the seventh day (100 beats a minute)
+    beats: [0.8, 0.76, 0.72, 0.68, 0.65, 0.62, 0.6],    // the first days are slower
+    goods: [0.22, 0.21, 0.2, 0.19, 0.18, 0.17, 0.17],   // and their timing is kinder
     leadIn: 3,                          // beats of count-in before the first note
     lapBeats: 12, lapBeats7: 8,         // beats in one lap: days 1-6, and the faster day 7
     perfect: 0.09, good: 0.17,          // timing windows, in seconds either side
@@ -35,7 +37,7 @@ const JerichoMarchLogic = (() => {
 
   function newState() {
     return {
-      cfg: CFG, phase: 'lineup', lineup: [], day: 0, lap: 0,
+      cfg: CFG, beat: CFG.beats[0], good: CFG.goods[0], ease: 0, phase: 'lineup', lineup: [], day: 0, lap: 0,
       notes: [], clock: 0, steady: 100, combo: 0, bestCombo: 0,
       score: 0, hits: { perfect: 0, good: 0, miss: 0 }, strays: 0, noise: 0, retries: 0,
       over: false, won: false, shoutAt: 0, fall: 0, last: null
@@ -69,19 +71,21 @@ const JerichoMarchLogic = (() => {
     if (s.phase !== 'ready' || s.over) return false;
     s.phase = 'march';
     s.clock = 0; s.lap = 0; s.steady = 100; s.combo = 0;
+    s.beat = CFG.beats[s.day - 1] * (1 + s.ease);
+    s.good = CFG.goods[s.day - 1] * (1 + s.ease);
     s.notes = [];
     let b = CFG.leadIn;
     for (let lap = 0; lap < lapsFor(s.day); lap++) {
-      lapPattern(s.day, lap).forEach(kind => { s.notes.push({ t: b * CFG.beat, kind, lap, res: null }); b++; });
+      lapPattern(s.day, lap).forEach(kind => { s.notes.push({ t: b * s.beat, kind, lap, res: null }); b++; });
     }
-    s.endAt = b * CFG.beat + CFG.beat;
+    s.endAt = b * s.beat + s.beat;
     return true;
   }
 
   // How far round the walls the march is this day, 0..laps (for drawing).
   function progress(s) {
     if (s.phase !== 'march') return s.phase === 'shout' || s.phase === 'fallen' ? lapsFor(s.day) : 0;
-    const b = s.clock / CFG.beat - CFG.leadIn;
+    const b = s.clock / s.beat - CFG.leadIn;
     return Math.max(0, Math.min(lapsFor(s.day), b / beatsFor(s.day)));
   }
 
@@ -131,9 +135,9 @@ const JerichoMarchLogic = (() => {
       if (n.res) continue;
       const d = Math.abs(n.t - s.clock);
       if (d < bestD) { best = n; bestD = d; }
-      if (n.t > s.clock + CFG.good) break;
+      if (n.t > s.clock + s.good) break;
     }
-    if (!best || bestD > CFG.good) { s.strays++; s.combo = 0; s.steady -= 4; ev.push('stray'); }
+    if (!best || bestD > s.good) { s.strays++; s.combo = 0; s.steady -= 4; ev.push('stray'); }
     else if (best.kind !== kind) { s.combo = 0; s.steady -= 8; best.res = 'wrong'; s.hits.miss++; ev.push('wrong'); }
     else grade(s, best, bestD <= CFG.perfect ? 'perfect' : 'good', ev);
     if (s.steady <= 0) falter(s, ev);
@@ -155,12 +159,12 @@ const JerichoMarchLogic = (() => {
       return ev;
     }
     if (s.phase !== 'march') return ev;
-    const before = Math.floor(s.clock / CFG.beat);
+    const before = Math.floor(s.clock / s.beat);
     const lapBefore = Math.floor(progress(s));
     s.clock += dt;
-    if (Math.floor(s.clock / CFG.beat) > before) ev.push('beat');
+    if (Math.floor(s.clock / s.beat) > before) ev.push('beat');
     for (const n of s.notes) {
-      if (!n.res && s.clock - n.t > CFG.good) grade(s, n, 'miss', ev);
+      if (!n.res && s.clock - n.t > s.good) grade(s, n, 'miss', ev);
     }
     if (s.steady <= 0) { falter(s, ev); return ev; }
     const lapNow = Math.floor(progress(s));
@@ -183,6 +187,7 @@ const JerichoMarchLogic = (() => {
 
 GameRegistry.register({
   id: 'towerdefense',
+  arcade: true,
   title: 'Jericho March',
   sub: 'March, blow the trumpets, then shout',
   mount(container) {
@@ -301,7 +306,16 @@ GameRegistry.register({
       stage.appendChild(panel);
     }
 
-    function showDayCard(note) {
+    const DAYS = [
+      { text: 'Ye shall compass the city, all ye men of war, and go round about the city once. Thus shalt thou do six days', ref: 'Joshua 6:3' },
+      { text: 'And the second day they compassed the city once, and returned into the camp', ref: 'Joshua 6:14' },
+      { text: 'The seven priests bearing the seven trumpets of rams’ horns passed on before the LORD, and blew with the trumpets', ref: 'Joshua 6:8' },
+      { text: 'Ye shall not shout, nor make any noise with your voice, neither shall any word proceed out of your mouth, until the day I bid you shout', ref: 'Joshua 6:10' },
+      { text: 'So the ark of the LORD compassed the city, going about it once: and they came into the camp, and lodged in the camp', ref: 'Joshua 6:11' },
+      { text: 'The armed men went before them; but the rereward came after the ark of the LORD', ref: 'Joshua 6:13' },
+      { text: 'On the seventh day, that they rose early about the dawning of the day, and compassed the city after the same manner seven times', ref: 'Joshua 6:15' }
+    ];
+    function showDayCard(note, again) {
       clearPanel();
       const s = state, d = s.day;
       panel = document.createElement('div');
@@ -313,10 +327,11 @@ GameRegistry.register({
         ${note ? `<p class="jm-note">${note}</p>` : ''}
         <p class="jm-kicker">Day ${d} of 7</p>
         <div class="jm-days">${[1, 2, 3, 4, 5, 6, 7].map(i => `<span class="${i < d ? 'done' : i === d ? 'now' : ''}">${i}</span>`).join('')}</div>
+        ${again ? '' : `<blockquote>“${DAYS[d - 1].text}”<cite>${DAYS[d - 1].ref}</cite></blockquote>`}
         <p>${text}</p>
         <p class="hint">\u{1F463} March on the footsteps, \u{1F4EF} Blow on the horns.</p>
         </div>`;
-      const go = ArcadeUtil.makeOverlayButton(d === 1 && !s.retries ? 'Start marching' : `March day ${d}`, () => { clearPanel(); ac(); L.startDay(state); refresh(); });
+      const go = ArcadeUtil.makeOverlayButton(again ? 'Try again' : d === 1 ? 'Start marching' : `March day ${d}`, () => { clearPanel(); ac(); L.startDay(state); refresh(); });
       go.dataset.go = '1';
       panel.firstElementChild.appendChild(go);
       stage.appendChild(panel);
@@ -327,6 +342,7 @@ GameRegistry.register({
     function showEnd() {
       const s = state, acc = Math.round(L.accuracy(s) * 100);
       const isNewBest = ArcadeUtil.saveScore('towerdefense', s.score);
+      ArcadeUtil.report('towerdefense', s.won ? 'won' : 'lost');
       if (isNewBest) best = s.score;
       overlay = ArcadeUtil.showResult(stage, {
         game: 'Jericho March', score: s.score, isNewBest, best,
@@ -359,7 +375,9 @@ GameRegistry.register({
     }
     function onFalter() {
       if (navigator.vibrate) { try { navigator.vibrate(100); } catch (err) { /* not supported */ } }
-      showDayCard('The march fell out of step. Take a breath, and go round again.');
+      ArcadeUtil.lostLevel('towerdefense', state.day);
+      state.ease = ArcadeUtil.ease('towerdefense', state.day);
+      showDayCard('The march fell out of step. Take a breath, and go round again.', true);
     }
     controls.querySelectorAll('[data-press]').forEach(b => {
       b.addEventListener('pointerdown', e => { e.preventDefault(); doPress(b.dataset.press); });
@@ -456,7 +474,7 @@ GameRegistry.register({
         const n = p === 'armed' ? 4 : p === 'priests' ? 7 : p === 'ark' ? 1 : 5;
         for (let i = 0; i < n; i++) members.push(p);
       });
-      const stepBob = s.phase === 'march' ? Math.abs(Math.sin((s.clock / C.beat) * Math.PI)) : 0;
+      const stepBob = s.phase === 'march' ? Math.abs(Math.sin((s.clock / s.beat) * Math.PI)) : 0;
       members.forEach((p, i) => {
         const u = u0 - i * 0.021 - (p === 'rereward' ? 0.014 : 0) - (p === 'ark' ? 0.008 : 0);
         const pt = ringPt(u), bob = stepBob * 2.5;
@@ -508,15 +526,15 @@ GameRegistry.register({
       ctx.fillStyle = 'rgba(160,130,80,0.18)'; ArcadeUtil.roundRect(ctx, 10, LANE_Y - 26, W - 20, 52, 26); ctx.fill();
       // beat ticks
       if (s.phase === 'march') {
-        const first = Math.floor(s.clock / C.beat);
+        const first = Math.floor(s.clock / s.beat);
         for (let b = first; b < first + 12; b++) {
-          const x = HIT_X + (b * C.beat - s.clock) * PX_PER_SEC;
+          const x = HIT_X + (b * s.beat - s.clock) * PX_PER_SEC;
           if (x > W - 14) break;
           ctx.fillStyle = 'rgba(120,90,40,0.18)'; ctx.fillRect(x - 0.5, LANE_Y - 18, 1, 36);
         }
       }
       // the hit circle, which pulses on the beat
-      const pulse = s.phase === 'march' ? 1 - ((s.clock / C.beat) % 1) : 0;
+      const pulse = s.phase === 'march' ? 1 - ((s.clock / s.beat) % 1) : 0;
       ctx.strokeStyle = '#8a6420'; ctx.lineWidth = 3 + pulse * 2;
       ctx.beginPath(); ctx.arc(HIT_X, LANE_Y, 21, 0, Math.PI * 2); ctx.stroke();
       // notes
@@ -536,7 +554,7 @@ GameRegistry.register({
         const toGo = s.notes.length && s.notes[0].t - s.clock;
         if (toGo > 0) {
           ctx.fillStyle = '#8a6420'; ctx.font = 'bold 26px serif'; ctx.textAlign = 'center';
-          ctx.fillText(String(Math.ceil(toGo / C.beat)), W / 2 + 40, LANE_Y + 9); ctx.textAlign = 'start';
+          ctx.fillText(String(Math.ceil(toGo / s.beat)), W / 2 + 40, LANE_Y + 9); ctx.textAlign = 'start';
         }
       } else if (s.phase === 'shout') {
         const a = 0.6 + Math.sin(now / 120) * 0.4;
@@ -585,6 +603,7 @@ GameRegistry.register({
         if (e === 'beat') drum();
         if (e.startsWith('miss:')) judge = { text: 'Missed', good: false, life: 0.5 };
         if (e === 'lap') ArcadeUtil.toast(stage, `Lap ${state.lap + 1} of 7`, 900);
+        if (e === 'day-done') state.ease = 0;
         if (e === 'day-done') showDayCard(state.day - 1 === 6 ? 'Six days, once round each day. Now the seventh day!' : `Day ${state.day - 1} done: once around, in silence.`);
         if (e === 'falter') onFalter();
         if (e === 'shout-now') { horn(); refresh(); }

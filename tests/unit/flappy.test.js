@@ -102,7 +102,7 @@ test('hitting a storm cloud or a wave ends the game, and says which', () => {
     L.flap(s);
     const p = s.pipes[0];
     p.x = C.doveX - 10;                                         // the column is right on top of her
-    s.y = p.gapY + where * (C.gap / 2 + 4); s.vy = 0;           // just outside the opening
+    s.y = p.gapY + where * (p.gap / 2 + 4); s.vy = 0;           // just outside the opening
     L.step(s, 0.001);
     assert.equal(s.dead, true, `${cause}: should be dead`);
     assert.equal(s.cause, cause);

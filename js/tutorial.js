@@ -242,6 +242,7 @@ const Tutorial = {
           <ul class="tut-list">
             <li><strong>+</strong> attaches a note to the verse. A small pencil marks it so you can find it again.</li>
             <li><strong>Add to notes</strong> copies the verse into your chapter notes.</li>
+            <li>The <strong>colors</strong> highlight it, <strong>Save</strong> keeps it in a section you name, and <strong>&times;</strong> lets go of it.</li>
             <li><strong>Look up</strong> opens Study help for the verse. Let&rsquo;s peek at that next.</li>
           </ul>`,
         before: () => this.ensureSelection() },
