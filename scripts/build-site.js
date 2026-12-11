@@ -2,7 +2,7 @@
 // Assembles the folder that gets published to GitHub Pages (default: ./_site).
 //
 // What ships:     index.html, manifest.json, sw.js, css/, js/, icons/ and the
-//                 Bible text for PUBLISHED_VERSIONS (default: KJV only).
+//                 Bible text for PUBLISHED_VERSIONS (default: the public-domain versions below).
 // What never does: tests, docs, SQL, workflows, node_modules, package files, and
 //                 the copyrighted translations (NIV, ESV, NLT, CSB).
 //
@@ -66,9 +66,12 @@ function stampVersions(out) {
   return { cacheName: name, files: Object.keys(fp).length };
 }
 
+// Every version the site publishes. PUBLIC-DOMAIN TEXT ONLY.
+const PUBLIC_VERSIONS = 'KJV,BSB,WEB';
+
 function build(opts = {}) {
   const out = path.resolve(opts.outDir || process.env.SITE_DIR || path.join(ROOT, '_site'));
-  const published = (opts.versions || process.env.PUBLISHED_VERSIONS || 'KJV')
+  const published = (opts.versions || process.env.PUBLISHED_VERSIONS || PUBLIC_VERSIONS)
     .toString().split(',').map(s => s.trim()).filter(Boolean);
   const sha = (opts.sha !== undefined ? opts.sha : process.env.GITHUB_SHA) || '';
 

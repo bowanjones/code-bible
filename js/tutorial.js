@@ -100,7 +100,7 @@ const Tutorial = {
       { id: 'version', html: () => `
           <p class="tut-eyebrow">Step 1 of 3</p>
           <h2 id="tutTitle" class="tut-title">Which Bible version would you like?</h2>
-          <p class="tut-text">The King James Version is ready to read. More translations are on the way.</p>
+          <p class="tut-text">The King James is the classic. The Berean Standard and World English Bibles use modern English. You can switch any time in Settings.</p>
           <div class="version-grid tut-version-grid" id="tutVersionGrid"></div>
           <p class="tut-small">You can change this any time in Settings.</p>`,
         bind: card => {

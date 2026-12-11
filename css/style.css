@@ -1557,3 +1557,5 @@ body.focus-mode .ch-foot{margin-bottom:24px;}
 @media (min-width:1000px){ .app:has(#view-compare.active){max-width:1160px;} }
 .cmp-text.bible-text{padding:0; border:0; background:none; margin:0; box-shadow:none;}
 @media (min-width:800px){ body.split-notes .split-toggle-row{margin-right:54px;} }   /* clear of the Aa button */
+.version-full{display:block; font-size:11px; font-weight:400; line-height:1.25; margin-top:2px; opacity:.85;}
+.version-note{border-left:3px solid var(--brass); padding-left:10px;}

@@ -13,7 +13,7 @@
 //   showView, showTab, goToChapterTab, openStoryRead, openArcadeGame,
 //   splitChapterKey, and `activeStoryBeat` (read by wordgames.js / crossword.js).
 
-const BIBLE_VERSIONS = ['KJV', 'NIV', 'CSB', 'NLT', 'ESV'];
+const BIBLE_VERSIONS = ['KJV', 'BSB', 'WEB', 'NIV', 'CSB', 'NLT', 'ESV'];
 
 // The beat the player launched the current game from, or null for free play.
 // Games check `typeof activeStoryBeat` so this MUST stay a top-level binding.
@@ -444,7 +444,7 @@ function fillVersionGrid(grid, onPick) {
     btn.type = 'button';
     btn.className = 'version-btn' + (ready ? '' : ' coming-soon') + (ready && Bible.activeVersion() === version ? ' active' : '');
     btn.dataset.version = version;
-    btn.innerHTML = `<span class="version-name">${version}</span>${ready ? '' : '<span class="version-soon">Coming soon</span>'}`;
+    btn.innerHTML = `<span class="version-name">${version}</span>${ready ? (Bible.NAMES[version] ? `<span class="version-full">${Bible.NAMES[version]}</span>` : '') : '<span class="version-soon">Coming soon</span>'}`;
     if (ready) btn.onclick = () => onPick(version, grid);
     else { btn.disabled = true; btn.setAttribute('aria-label', `${version}, coming soon`); }
     grid.appendChild(btn);

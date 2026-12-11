@@ -310,9 +310,9 @@ test('copyrighted translations are not committed (warns; set STRICT_LICENSES=1 t
   let tracked;
   try { tracked = cp.execSync('git ls-files versions', { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
   catch (e) { return; }                                  // not a git checkout: nothing to check
-  const bad = tracked.split('\n').filter(f => f && !f.startsWith('versions/KJV/'));
+  const bad = tracked.split('\n').filter(f => f && !/^versions\/(KJV|BSB|WEB)\//.test(f));
   if (bad.length) {
-    const msg = `${bad.length} non-KJV Bible text file(s) are tracked in git (e.g. ${bad[0]}). If the repo is public, those translations are copyrighted. See docs/TESTING.md.`;
+    const msg = `${bad.length} Bible text file(s) that aren’t KJV, BSB or WEB are tracked in git (e.g. ${bad[0]}). If the repo is public, those translations are copyrighted. See docs/TESTING.md.`;
     if (process.env.STRICT_LICENSES) assert.fail(msg);
     warn(msg);
   }

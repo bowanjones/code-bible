@@ -7,10 +7,10 @@ test.describe('start-up', () => {
     const tut = page.locator('.tutorial-overlay');
     await expect(tut).toBeVisible();
     await page.click('[data-tut="next"]');                                        // welcome
-    // Only KJV can be picked for now; the others are listed as coming soon.
-    await expect(page.locator('#tutVersionGrid .version-btn')).toHaveCount(5);
+    // The public-domain versions can be picked; the others are listed as coming soon.
+    await expect(page.locator('#tutVersionGrid .version-btn')).toHaveCount(7);
     await expect(page.locator('#tutVersionGrid .version-btn.coming-soon')).toHaveCount(4);
-    await expect(page.locator('#tutVersionGrid .version-btn.active')).toHaveText('KJV');
+    await expect(page.locator('#tutVersionGrid .version-btn.active')).toContainText('KJV');
     await page.click('[data-tut="next"]');
     await page.fill('#tutName', 'Sam');                                          // name & badge
     await page.locator('.tut-badges [data-badge]').first().click();
@@ -347,14 +347,30 @@ test.describe('Settings', () => {
     await expect(page.locator('body')).toHaveClass(/theme-dark/);
   });
 
-  test('only KJV can be chosen for now; the other versions say coming soon', async ({ page }) => {
+  test('KJV, BSB and WEB can be read; the other versions say coming soon', async ({ page }) => {
     await startApp(page);
     await tab(page, 'settings');
-    await expect(page.locator('#versionGrid .version-btn')).toHaveCount(5);
+    await expect(page.locator('#versionGrid .version-btn')).toHaveCount(7);
     await expect(page.locator('#versionGrid .version-btn', { hasText: 'ESV' })).toBeDisabled();
     await expect(page.locator('#versionGrid .version-btn', { hasText: 'ESV' })).toContainText('Coming soon');
-    await expect(page.locator('#versionGrid .version-btn.active')).toHaveText('KJV');
+    await expect(page.locator('#versionGrid .version-btn.active')).toContainText('KJV');
     expect(await page.evaluate(() => Bible.activeVersion())).toBe('KJV');
+    for (const [id, verse1, acts837] of [['BSB', 'the heavens and the earth', 0], ['WEB', 'God created the heavens', 0], ['KJV', 'the heaven and the earth', 1]]) {
+      await tab(page, 'settings');
+      await page.locator(`#versionGrid [data-version="${id}"]`).click();
+      await expect(page.locator('#versionGrid .version-btn.active')).toContainText(id);
+      await page.evaluate(() => goToChapterTab('Genesis', 1, 'scripture'));
+      await expect(page.locator('#detailBody .verse').first()).toContainText(verse1);
+      await expect(page.locator('#detailMeta')).toContainText(id);
+      await page.evaluate(() => goToChapterTab('Acts', 8, 'scripture'));
+      await expect(page.locator('#detailBody .verse[data-verse="38"]')).toBeVisible();
+      await expect(page.locator('#detailBody .verse[data-verse="37"]')).toHaveCount(acts837);       // left out, and the reader says so
+      await expect(page.locator('#detailBody .version-note')).toHaveCount(acts837 ? 0 : 1);
+    }
+    await page.evaluate(() => setBibleVersion('WEB'));
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.ready === '1');
+    expect(await page.evaluate(() => Bible.activeVersion())).toBe('WEB');                            // remembered
   });
 
   test('@smoke a site that ships only KJV offers only KJV, even if another version was saved', async ({ page }) => {
@@ -363,8 +379,8 @@ test.describe('Settings', () => {
     await startApp(page);
     await tab(page, 'settings');
     await expect(page.locator('#versionGrid .version-btn:not([disabled])')).toHaveCount(1);
-    await expect(page.locator('#versionGrid .version-btn:not([disabled])')).toHaveText('KJV');
-    await expect(page.locator('#versionGrid .version-btn.active')).toHaveText('KJV');
+    await expect(page.locator('#versionGrid .version-btn:not([disabled])')).toContainText('KJV');
+    await expect(page.locator('#versionGrid .version-btn.active')).toContainText('KJV');
     await page.click('.bottom-nav [data-tab="bible"]');
     await page.locator('#bookList .row', { hasText: 'Genesis' }).first().click();
     await page.locator('#chapterList .row').first().click();

@@ -4,12 +4,13 @@ const Bible = {
   // Which Bible versions this copy of the site actually ships. null means
   // "assume all of them" (local development). The deployed site lists what it
   // contains in versions/available.json, because only public-domain text
-  // (KJV) is published; copyrighted translations stay on your own machine.
+  // (KJV, BSB and WEB) is published; copyrighted translations stay on your own machine.
   availableVersions: null,
 
   // Translations that are finished and ready to read. Everything else is listed as
   // "Coming soon" (greyed out) in the version pickers until its text is added here.
-  readyVersions: ['KJV'],
+  readyVersions: ['KJV', 'BSB', 'WEB'],
+  NAMES: { KJV: 'King James Version', BSB: 'Berean Standard Bible', WEB: 'World English Bible' },
 
   isReady(version) {
     return this.readyVersions.includes(version) && (!this.availableVersions || this.availableVersions.includes(version));
@@ -85,7 +86,8 @@ const Bible = {
       reference: data.reference,
       verses: data.verses,
       text,
-      copyright: data.copyright || 'Public domain'
+      copyright: data.copyright || 'Public domain',
+      note: data.note || ''          // e.g. which verses this version leaves out
     };
     this.cache[key] = result;
     return result;

@@ -214,10 +214,12 @@ jobs:
 
           # Only public-domain text may be live (change this if you publish more).
           avail="$(curl -fsS --max-time 20 "$BASE/versions/available.json")"
-          [ "$avail" = '["KJV"]' ] || fail "versions/available.json says $avail; expected [\"KJV\"]"
+          [ "$avail" = '["KJV","BSB","WEB"]' ] || fail "versions/available.json says $avail; expected KJV, BSB and WEB"
 
-          curl -fsS --max-time 20 "$BASE/versions/KJV/01-Genesis/Chapters/Genesis-1.json" | grep -q '"verses"' \
-            || fail "KJV Genesis 1 did not load from the live site"
+          for v in KJV BSB WEB; do
+            curl -fsS --max-time 20 "$BASE/versions/$v/01-Genesis/Chapters/Genesis-1.json" | grep -q '"verses"' \
+              || fail "$v Genesis 1 did not load from the live site"
+          done
 
           code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/versions/ESV/Genesis-1.json")"
           [ "$code" = "404" ] || fail "copyrighted text is reachable on the live site (HTTP $code)"

@@ -155,8 +155,9 @@ automatically restored. Fix forward with a new commit, or revert the bad one
 
 ### Which Bible text is published
 
-Only the public-domain **KJV**. `npm run build` copies `versions/KJV/` and
-writes `versions/available.json`, so the app only offers versions that are
+Only public-domain text: the **KJV**, the **Berean Standard Bible** (BSB) and the
+**World English Bible** (WEB). `scripts/import-version.js` made the BSB and WEB files from
+their publishers' downloads. `npm run build` copies them and writes `versions/available.json`, so the app only offers versions that are
 really on the site. NIV, ESV, NLT and CSB are copyrighted: they are listed in
 `.gitignore`, kept on your own machine for local reading, and never published.
 
@@ -168,7 +169,7 @@ git rm -r --cached versions/NIV versions/ESV versions/NLT versions/CSB
 git commit -m "Stop tracking copyrighted Bible translations"
 ```
 
-The unit tests fail in CI while any non-KJV text is tracked (`STRICT_LICENSES`).
+The unit tests fail in CI while any other Bible text is tracked (`STRICT_LICENSES`).
 Old commits still contain what was committed before; that is only a concern if
 you need it gone from history entirely.
 

@@ -123,7 +123,7 @@ const BibleSearch = {
     const { total, results } = found;
     head.innerHTML = total
       ? `<strong>${total.toLocaleString()}</strong> verse${total === 1 ? '' : 's'} with “${escapeText(q)}”${total > results.length ? ` (showing the first ${results.length})` : ''}`
-      : `No verses with “${escapeText(q)}”. Try fewer words, or check the spelling (the KJV says “thee” and “thou”).`;
+      : `No verses with “${escapeText(q)}”. Try fewer words, or check the spelling${Bible.activeVersion() === 'KJV' ? ' (the KJV says “thee” and “thou”)' : ''}.`;
     const list = document.createElement('div');
     list.className = 'search-results';
     list.innerHTML = results.map((v, i) => `<button type="button" class="search-hit" data-i="${i}">

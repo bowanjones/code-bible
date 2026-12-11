@@ -72,7 +72,8 @@ const StudyHelp = (() => {
   function links(ctx) {
     const ref = refLabel(ctx.book, ctx.chapter, ctx.verses);
     const verses = cleanVerses(ctx.verses);
-    const version = ctx.version || 'KJV';
+    // These sites don't have the Berean Standard Bible, so its readers get the KJV page.
+    const version = !ctx.version || ctx.version === 'BSB' ? 'KJV' : ctx.version;
     // Bible Hub has a page per verse (every translation side by side), so one verse opens
     // that page; several verses open the whole chapter in KJV, so all of them are there.
     const hub = verses.length === 1

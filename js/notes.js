@@ -48,6 +48,7 @@ const VerseNotes = {
         container.innerHTML = `
           <div class="listen-bar"></div>
           <div class="bible-text" id="bibleTextVerses">${versesHtml}</div>
+          ${data.note ? `<p class="hint version-note">${Bible.escapeHtml(data.note)}</p>` : ''}
           <p class="hint" id="bibleSourceHint">Source: ${data.copyright}. Tap a verse to select it, and tap more to add them. Then color them, save them, or tap + to write a note. <button type="button" class="link-btn" id="studyHelpOpen">Study help &rsaquo;</button></p>
           <div class="note-fab-bar" id="noteFabBar" style="display:none;">
             <span class="note-fab-top"><button type="button" class="note-fab-x" id="noteFabClear" title="Cancel selection" aria-label="Cancel selection">&times;</button>
