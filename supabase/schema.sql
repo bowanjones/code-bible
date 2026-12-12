@@ -881,3 +881,48 @@ grant execute on function public.share_hide(bigint)               to authenticat
 grant execute on function public.share_comments_list(bigint)      to authenticated;
 grant execute on function public.share_comment_add(bigint, text)  to authenticated;
 grant execute on function public.share_comment_delete(bigint)     to authenticated;
+
+-- -------------------------------------------------------------- reader feedback
+-- The Feedback button. Anyone can send (signed in or not); nobody can read it through the website.
+-- Read it in Supabase: Table Editor -> feedback.
+-- Same safety design: no direct access to the table (RLS on, no policies, no grants).
+create table if not exists public.feedback (
+  id         bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  kind       text not null,
+  body       text not null,
+  contact    text not null default '',       -- only if they want a reply
+  context    text not null default '',       -- the screen they were on, and the kind of device
+  user_id    uuid references auth.users (id) on delete set null,
+  constraint feedback_kind check (kind in ('idea', 'problem', 'other')),
+  constraint feedback_body check (char_length(btrim(body)) between 1 and 2000),
+  constraint feedback_contact check (char_length(contact) <= 200),
+  constraint feedback_context check (char_length(context) <= 500)
+);
+alter table public.feedback enable row level security;
+revoke all on public.feedback from anon, authenticated;
+
+-- Returns: sent | too_many (the daily caps stop anyone from flooding the table)
+create or replace function public.feedback_send(p_kind text, p_body text, p_contact text, p_context text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if (select count(*) from public.feedback where created_at > now() - interval '1 day') >= 300 then
+    return 'too_many';
+  end if;
+  if v_me is not null and (select count(*) from public.feedback where user_id = v_me and created_at > now() - interval '1 day') >= 20 then
+    return 'too_many';
+  end if;
+  insert into public.feedback (kind, body, contact, context, user_id)
+  values (p_kind, btrim(p_body), btrim(coalesce(p_contact, '')), coalesce(p_context, ''), v_me);
+  return 'sent';
+end;
+$$;
+
+revoke all on function public.feedback_send(text, text, text, text) from public;
+grant execute on function public.feedback_send(text, text, text, text) to anon, authenticated;

@@ -58,10 +58,10 @@ test('a reading goal: set it, read, and watch the tracker fill', async ({ page }
   await expect(page.locator('#storyGoal .goal-met-banner')).toContainText('Goal met today!');   // the home screen shows it too
   await expect(page.locator('#storyGoal .goal-reward')).toBeVisible();
   await expect(page.locator('#storyGoal .goal-day.current')).toHaveClass(/met/);
-  // The week runs Sunday to Saturday, with three-letter day names.
+  // The week runs Sunday to Saturday, with three-letter day names (today shows a check mark: the goal is met).
   await expect(page.locator('#storyGoal .goal-day')).toHaveCount(7);
-  await expect(page.locator('#storyGoal .goal-day').first()).toContainText('Sun');
-  await expect(page.locator('#storyGoal .goal-day').last()).toContainText('Sat');
+  await expect(page.locator('#storyGoal .goal-day').first()).toContainText(/Sun|✓/);
+  await expect(page.locator('#storyGoal .goal-day').last()).toContainText(/Sat|✓/);
 });
 
 test('a days-a-week goal, and reading time counts toward a minutes goal', async ({ page }) => {

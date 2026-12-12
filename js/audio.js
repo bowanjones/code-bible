@@ -112,10 +112,15 @@ const ReadAloud = {
 
   // ---------- the player bar above the reading ----------
   // container: the scripture panel (it holds .verse elements); book: for the LibriVox link.
-  mount(container, book) {
+  mount(container, book, version) {
     this.stop();
     const host = container.querySelector('.listen-bar');
     if (!host) return;
+    if (version && Bible.isOnline(version) && !Bible.ONLINE[version].aloud) {        // not allowed by the publisher
+      this.container = this.bar = null;
+      host.innerHTML = `<span class="hint" style="margin:0;">Listening isn’t available for the ${version}. It works with KJV, BSB and WEB.</span>`;
+      return;
+    }
     this.container = container;
     this.bar = host;
     const tts = this.supported();

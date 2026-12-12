@@ -109,3 +109,9 @@ the code). Then pick a username (3-20 letters, numbers, underscores; unique).
 
 ## Tests
 `node tests/merge.test.js` checks the merge rules.
+
+## Feedback from readers
+
+The Feedback button (top of every screen, and in Settings) saves messages to the `feedback` table. Run
+`supabase/schema.sql` again in the SQL Editor to create it (safe to re-run). Read the messages in
+**Table Editor > feedback**. Until the table exists, messages wait on each reader's device and send later.

@@ -223,7 +223,7 @@ const Compare = {
     body.querySelectorAll('.cmp-col').forEach((col, i) => {
       const l = loaded[i], many = l && new Set(l.map(x => x.c)).size > 1;
       col.querySelector('.cmp-text').innerHTML = !l ? '<p class="hint">Couldn’t load this passage. Check your connection and try again.</p>'
-        : l.map(x => `<p class="cmp-verse"><span class="verse-number">${many ? x.c + ':' : ''}${x.v}</span>${marks && this.refs.length > 1 ? this.mark(x.text, sets[i]) : Bible.escapeHtml(x.text)}</p>`).join('');
+        : l.map(x => `<p class="cmp-verse"><span class="verse-number">${many ? x.c + ':' : ''}${x.v}</span>${marks && this.refs.length > 1 ? this.mark(x.text, sets[i]) : Bible.escapeHtml(x.text)}</p>`).join('') + (Bible.isOnline(Bible.activeVersion()) ? `<p class="hint">${escapeText(l.version)} · ${escapeText(l.copyright)}${Bible.isOnline(l.version) ? ` · <a href="${Bible.ONLINE[l.version].site}" target="_blank" rel="noopener noreferrer">${Bible.ONLINE[l.version].label}</a>` : ''}</p>` : '');
     });
   },
 
@@ -232,6 +232,7 @@ const Compare = {
     for (const part of p.parts) {
       const d = await Bible.fetchChapter(p.book, part.chapter);
       d.verses.filter(v => this.covers(part, v.verse)).forEach(v => out.push({ c: part.chapter, v: v.verse, text: v.text.trim() }));
+      out.version = d.version; out.copyright = d.copyright;
     }
     return out;
   },

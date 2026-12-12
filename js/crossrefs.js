@@ -89,13 +89,13 @@ const CrossRefs = {
     el.innerHTML = `<h3 class="study-h">See also</h3>
       <div class="xref-list">${refs.map((r, i) => `<button type="button" class="xref" data-i="${i}">
         <span class="xref-ref">${escapeText(this.label(r))}</span><span class="xref-text"></span></button>`).join('')}</div>
-      <p class="hint xref-credit">${escapeText(ix.credit || 'Cross-references from OpenBible.info, CC-BY')}</p>`;
+      <p class="hint xref-credit">${escapeText(ix.credit || 'Cross-references from OpenBible.info, CC-BY')}${Bible.isOnline(Bible.activeVersion()) ? ` Previews: ${Bible.offlineVersion()}.` : ''}</p>`;
     el.querySelectorAll('.xref').forEach(btn => {
       const r = refs[Number(btn.dataset.i)];
       const book = BOOKS[r[0] - 1][0];
       btn.onclick = () => onOpen(book, r[1], r[2]);
       // A short preview of the verse, from the text saved on this device when possible.
-      Bible.fetchChapter(book, r[1]).then(d => {
+      Bible.fetchChapter(book, r[1], { offline: true }).then(d => {
         const v = d.verses.find(x => x.verse === r[2]);
         if (v) btn.querySelector('.xref-text').textContent = v.text.trim().length > 140 ? v.text.trim().slice(0, 137) + '…' : v.text.trim();
       }).catch(() => {});

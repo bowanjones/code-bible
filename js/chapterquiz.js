@@ -24,7 +24,7 @@ const ChapterQuiz = {
   // same shape runQuiz() already expects — built from `count` verses picked
   // out of the given chapter.
   generate(book, chapter, count) {
-    return Bible.fetchChapter(book, chapter).then(data => {
+    return Bible.fetchChapter(book, chapter, { offline: true }).then(data => {
       const verses = data.verses || [];
       const decentLength = verses.filter(v => (v.text || '').trim().split(/\s+/).length >= 6);
       const pool = decentLength.length ? decentLength : verses;

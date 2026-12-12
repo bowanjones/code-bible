@@ -289,7 +289,7 @@ const SavedVerses = {
   // Library > Notes > Saved verses
   render(el) {
     const all = Storage.savedSections();
-    el.innerHTML = `<p class="hint" style="margin-top:0;">Keep verses together in sections. Add one with +, take one out with &minus;. You can also save from the reading: tap verses, then Save.</p>
+    el.innerHTML = `<p class="hint" style="margin-top:0;">Keep verses together in sections. Add one with +, take one out with &minus;. You can also save from the reading: tap verses, then Save.${Bible.isOnline(Bible.activeVersion()) ? ` This list shows the ${Bible.offlineVersion()}; tap a verse to read it in the ${Bible.activeVersion()}.` : ''}</p>
       ${all.map(s => `<section class="sv-section" data-id="${s.id}"><header><h3 class="serif">${escapeText(s.name)}</h3><button type="button" class="link-btn" data-do="rename">Rename</button><button type="button" class="link-btn" data-do="remove">Delete</button></header>
         ${Storage.savedItems(s.id).map(i => `<div class="sv-item" data-id="${i.id}"><button type="button" class="sv-open"><b>${escapeText(NoteFormat.refLabel(i.book, i.chapter, i.verses))}</b><span class="sv-text">&hellip;</span></button>
           <span class="sv-steps"><button type="button" class="nb-step" data-item="-1" aria-label="${i.verses.length > 1 ? 'One verse fewer' : 'Take out this verse'}">&minus;</button><button type="button" class="nb-step" data-item="1" aria-label="One verse more"${i.verses[i.verses.length - 1] >= verseCount(i.book, i.chapter) ? ' disabled' : ''}>+</button></span></div>`).join('') || '<p class="hint">Nothing here yet.</p>'}
@@ -316,7 +316,7 @@ const SavedVerses = {
         row.querySelector('.sv-open').onclick = () => openVerse(i.book, i.chapter, i.verses[0]);
         row.querySelector('[data-item="-1"]').onclick = () => { Storage.changeSaved(s.id, i.book, i.chapter, [last], false); again(); };
         row.querySelector('[data-item="1"]').onclick = () => { Storage.changeSaved(s.id, i.book, i.chapter, [last + 1], true); again(); };
-        Bible.fetchChapter(i.book, i.chapter).then(d => {
+        Bible.fetchChapter(i.book, i.chapter, { offline: true }).then(d => {
           row.querySelector('.sv-text').textContent = d.verses.filter(v => i.verses.includes(v.verse)).map(v => v.text.trim()).join(' ');
         }).catch(() => { row.querySelector('.sv-text').textContent = ''; });
       });

@@ -20,6 +20,9 @@ const SYNC_META_KEY = 'bible-companion-sync-v1';
 // The AI "Ask a question" box in Study help stays hidden until this is true. Turn it on only after
 // you have deployed the server function and set its secrets (docs/AI_SETUP.md).
 const CLOUD_ASK_ENABLED = false;
+// The online Bible versions (ESV, NLT, NIV...) stay "Coming soon" until this is true. Turn it on only
+// after you have deployed the "bible" function and set its keys (docs/ONLINE_BIBLES.md).
+const CLOUD_BIBLES_ENABLED = false;
 const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 
 // =====================================================================

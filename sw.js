@@ -64,6 +64,7 @@ const CACHE_URLS = [
   'js/story.js',
   'js/cloud.js',
   'js/offline.js',
+  'js/feedback.js',
   'js/reminders.js',
   'js/celebrate.js',
   'js/pdf.js',

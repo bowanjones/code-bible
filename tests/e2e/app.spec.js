@@ -8,8 +8,8 @@ test.describe('start-up', () => {
     await expect(tut).toBeVisible();
     await page.click('[data-tut="next"]');                                        // welcome
     // The public-domain versions can be picked; the others are listed as coming soon.
-    await expect(page.locator('#tutVersionGrid .version-btn')).toHaveCount(7);
-    await expect(page.locator('#tutVersionGrid .version-btn.coming-soon')).toHaveCount(4);
+    await expect(page.locator('#tutVersionGrid .version-btn')).toHaveCount(8);
+    await expect(page.locator('#tutVersionGrid .version-btn.coming-soon')).toHaveCount(5);
     await expect(page.locator('#tutVersionGrid .version-btn.active')).toContainText('KJV');
     await page.click('[data-tut="next"]');
     await page.fill('#tutName', 'Sam');                                          // name & badge
@@ -350,7 +350,7 @@ test.describe('Settings', () => {
   test('KJV, BSB and WEB can be read; the other versions say coming soon', async ({ page }) => {
     await startApp(page);
     await tab(page, 'settings');
-    await expect(page.locator('#versionGrid .version-btn')).toHaveCount(7);
+    await expect(page.locator('#versionGrid .version-btn')).toHaveCount(8);
     await expect(page.locator('#versionGrid .version-btn', { hasText: 'ESV' })).toBeDisabled();
     await expect(page.locator('#versionGrid .version-btn', { hasText: 'ESV' })).toContainText('Coming soon');
     await expect(page.locator('#versionGrid .version-btn.active')).toContainText('KJV');

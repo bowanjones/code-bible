@@ -100,7 +100,7 @@ const Offline = {
   // ---------------------------------------------------------------- download everything
   // Every chapter file for the reader's current Bible version, and every Story book.
   urlsToSave() {
-    const version = (typeof Bible !== 'undefined' && Bible.activeVersion) ? Bible.activeVersion() : 'KJV';
+    const version = (typeof Bible !== 'undefined' && Bible.offlineVersion) ? Bible.offlineVersion() : 'KJV';
     const urls = [];
     BOOKS.forEach(([book, chapters], i) => {
       const dir = `${String(i + 1).padStart(2, '0')}-${book}`;
@@ -211,7 +211,7 @@ const Offline = {
     }
     if (this._running) { btn.style.display = 'none'; return; }      // showProgress keeps the text up to date
     const s = await this.status();
-    const version = (typeof Bible !== 'undefined') ? Bible.activeVersion() : 'KJV';
+    const version = (typeof Bible !== 'undefined') ? Bible.offlineVersion() : 'KJV';
     const all = s.saved >= s.total;
     status.textContent = all
       ? `Saved on this device: the whole Bible (${version}) and every Story book. Code Bible works with no connection.`

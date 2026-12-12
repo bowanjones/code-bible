@@ -37,6 +37,7 @@ const VerseNotes = {
       .then(data => {
         if (this.container !== container || this.currentBook !== book || this.currentChapter !== chapter) return;   // moved on while it loaded
         this.currentTexts = {};
+        this.currentVersion = data.version;
         data.verses.forEach(v => { this.currentTexts[v.verse] = v.text.trim(); });
         const versesToShow = verseRange
           ? data.verses.filter(v => v.verse >= verseRange[0] && v.verse <= verseRange[1])
@@ -46,10 +47,11 @@ const VerseNotes = {
           return `<span class="verse" data-verse="${v.verse}"><span class="verse-number">${v.verse}</span>${safe} </span>`;
         }).join('');
         container.innerHTML = `
+          ${data.fallback ? `<p class="hint version-note" id="versionFallback">${Bible.escapeHtml(data.fallback)} <button type="button" class="link-btn" id="versionRetry">Try again</button></p>` : ''}
           <div class="listen-bar"></div>
           <div class="bible-text" id="bibleTextVerses">${versesHtml}</div>
           ${data.note ? `<p class="hint version-note">${Bible.escapeHtml(data.note)}</p>` : ''}
-          <p class="hint" id="bibleSourceHint">Source: ${data.copyright}. Tap a verse to select it, and tap more to add them. Then color them, save them, or tap + to write a note. <button type="button" class="link-btn" id="studyHelpOpen">Study help &rsaquo;</button></p>
+          <p class="hint" id="bibleSourceHint">Source: ${Bible.escapeHtml(data.copyright.replace(/\.$/, ''))}. ${Bible.isOnline(data.version) ? `<a href="${Bible.ONLINE[data.version].site}" target="_blank" rel="noopener noreferrer">${Bible.ONLINE[data.version].label}</a> · <button type="button" class="link-btn" id="versionNotice">Copyright</button><br>` : ''}Tap a verse to select it, and tap more to add them. Then color them, save them, or tap + to write a note. <button type="button" class="link-btn" id="studyHelpOpen">Study help &rsaquo;</button></p>
           <div class="note-fab-bar" id="noteFabBar" style="display:none;">
             <span class="note-fab-top"><button type="button" class="note-fab-x" id="noteFabClear" title="Cancel selection" aria-label="Cancel selection">&times;</button>
               <span class="note-fab-label" id="noteFabLabel"></span>${colorDots(undefined, 'Highlight color')}</span>
@@ -74,7 +76,12 @@ const VerseNotes = {
           </div>`;
         this.bindVerses(container);
         this.paintVerses(container);
-        if (typeof ReadAloud !== 'undefined') ReadAloud.mount(container, book);
+        if (typeof ReadAloud !== 'undefined') ReadAloud.mount(container, book, data.version);
+        const retry = container.querySelector('#versionRetry'), notice = container.querySelector('#versionNotice');
+        if (retry) retry.onclick = () => this.renderScripture(container, book, chapter, verseRange);
+        if (notice) notice.onclick = () => Bible.openNotices();
+        const meta = container.closest('#view-detail') && document.getElementById('detailMeta');
+        if (meta) meta.textContent = meta.textContent.replace(/\w+$/, data.version);
         const focus = typeof takeVerseFocus === 'function' ? takeVerseFocus(book, chapter) : null;
         const target = focus && container.querySelector(`.verse[data-verse="${focus}"]`);
         if (target) {
@@ -309,7 +316,7 @@ const VerseNotes = {
     const verses = Array.from(this.selection).sort((a, b) => a - b);
     return {
       book: this.currentBook, chapter: this.currentChapter, verses,
-      texts: this.currentTexts, version: Bible.activeVersion()
+      texts: this.currentTexts, version: this.currentVersion || Bible.activeVersion()
     };
   },
 

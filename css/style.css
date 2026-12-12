@@ -40,11 +40,12 @@ button{font-family:inherit;}
 .app{max-width:var(--content-w); margin:0 auto; padding:1rem 18px calc(var(--nav-h) + 26px + env(safe-area-inset-bottom,16px)); min-height:100vh;}
 @media (min-width:1000px){ body{padding-left:var(--rail-w);} }
 
-header.top{position:relative; padding:20px 52px 16px 0; border-bottom:1px solid var(--line);}
+header.top{position:relative; padding:20px 100px 16px 0; border-bottom:1px solid var(--line);}
 .eyebrow{font-size:12px; letter-spacing:0.12em; text-transform:uppercase; color:var(--brass-deep); font-weight:600; margin:0 0 4px;}
 h1.title{font-size:26px; font-weight:600; margin:0 0 2px;}
 .subtitle{font-size:13px; color:var(--ink-soft); margin:0;}
 .theme-icon-btn{position:absolute; top:18px; right:0; width:40px; height:40px; border-radius:50%; border:1px solid var(--line); background:var(--parchment); color:var(--ink-soft); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0;}
+.theme-icon-btn.feedback-btn{right:48px;}
 .theme-icon-btn:hover{color:var(--brass-deep); border-color:var(--brass);}
 .theme-icon-btn svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round;}
 .theme-icon-btn .theme-icon-sun, body.theme-dark .theme-icon-btn .theme-icon-moon{display:none;}

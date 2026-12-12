@@ -120,7 +120,8 @@ const StudyHelp = (() => {
     return {
       question: String(question || '').trim().slice(0, MAX_QUESTION),
       reference: refLabel(ctx.book, ctx.chapter, ctx.verses),
-      passage: passageText(ctx),
+      // The publishers of the online versions don't allow their text to be given to an AI.
+      passage: typeof Bible !== 'undefined' && Bible.isOnline(ctx.version) ? '' : passageText(ctx),
       version: ctx.version || 'KJV'
     };
   }

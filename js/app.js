@@ -13,7 +13,7 @@
 //   showView, showTab, goToChapterTab, openStoryRead, openArcadeGame,
 //   splitChapterKey, and `activeStoryBeat` (read by wordgames.js / crossword.js).
 
-const BIBLE_VERSIONS = ['KJV', 'BSB', 'WEB', 'NIV', 'CSB', 'NLT', 'ESV'];
+const BIBLE_VERSIONS = ['KJV', 'BSB', 'WEB', 'NIV', 'NLT', 'ESV', 'NASB', 'AMP'];
 
 // The beat the player launched the current game from, or null for free play.
 // Games check `typeof activeStoryBeat` so this MUST stay a top-level binding.
@@ -444,7 +444,7 @@ function fillVersionGrid(grid, onPick) {
     btn.type = 'button';
     btn.className = 'version-btn' + (ready ? '' : ' coming-soon') + (ready && Bible.activeVersion() === version ? ' active' : '');
     btn.dataset.version = version;
-    btn.innerHTML = `<span class="version-name">${version}</span>${ready ? (Bible.NAMES[version] ? `<span class="version-full">${Bible.NAMES[version]}</span>` : '') : '<span class="version-soon">Coming soon</span>'}`;
+    btn.innerHTML = `<span class="version-name">${version}</span>${ready ? `<span class="version-full">${Bible.NAMES[version]}${Bible.isOnline(version) ? ' · online' : ''}</span>` : '<span class="version-soon">Coming soon</span>'}`;
     if (ready) btn.onclick = () => onPick(version, grid);
     else { btn.disabled = true; btn.setAttribute('aria-label', `${version}, coming soon`); }
     grid.appendChild(btn);
@@ -452,6 +452,7 @@ function fillVersionGrid(grid, onPick) {
 }
 
 function setBibleVersion(version) {
+  if (!Bible.isOnline(version)) { try { localStorage.setItem('code-bible-offline-version', version); } catch (e) { /* private mode */ } }
   Storage.state.bibleVersion = version;
   Storage.state.versionChosen = true;
   Storage.save();
@@ -1781,8 +1782,8 @@ async function shareSelectedVerses(opts) {
   const data = await Bible.fetchChapter(book, chapter);
   const wanted = new Set(checked);
   const text = data.verses.filter(v => wanted.has(v.verse)).map(v => v.text.trim()).join(' ');
-  const ref = `${book} ${chapter}:${formatVerseList(checked)} (${Bible.activeVersion()})`;
-  const item = { kind: 'scripture', book, chapter, verse: Math.min(...checked), ref: `${book} ${chapter}:${formatVerseList(checked)} ${Bible.activeVersion()}`, passage: text };
+  const ref = `${book} ${chapter}:${formatVerseList(checked)} (${data.version})`;
+  const item = { kind: 'scripture', book, chapter, verse: Math.min(...checked), ref: `${book} ${chapter}:${formatVerseList(checked)} ${data.version}`, passage: text };
   if (opts && opts.friend) { Shares.openComposer(item); return; }
   if (opts && opts.image) {
     ShareCard.open({ text, ref: item.ref, filename: `${book} ${chapter}`, friendItem: item });
@@ -1864,6 +1865,9 @@ function init() {
 
   // theme toggles
   $('themeToggle').onclick = toggleTheme;
+  $('feedbackBtn').onclick = $('feedbackSettingsBtn').onclick = () => Feedback.open();
+  $('bibleNoticesBtn').onclick = () => Bible.openNotices();
+  setTimeout(() => Feedback.sendWaiting(), 4000);
   $('themeToggleSettings').onclick = toggleTheme;
   $('focusModeSetting').onclick = () => applyFocusMode(!Storage.state.focusMode);
   document.querySelectorAll('.reader-aa').forEach(b => { b.onclick = e => { e.stopPropagation(); toggleAaMenu(b); }; });
@@ -1992,7 +1996,7 @@ function init() {
 
   // Learn which Bible versions this site ships before the first screen draws
   // (capped so a slow network can never block the app from starting).
-  Promise.race([Bible.loadAvailableVersions(), new Promise(r => setTimeout(r, 1500))])
+  Promise.race([Promise.all([Bible.loadAvailableVersions(), Bible.loadOnlineVersions()]), new Promise(r => setTimeout(r, 1500))])
     .then(() => {
       // Opened from a plan invite link: go straight to Library > Plans, where the invite waits.
       if (invited) { nav.hubTab = 'plans'; showTab('hub'); } else showTab('story');

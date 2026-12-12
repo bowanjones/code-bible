@@ -63,13 +63,13 @@ const BibleSearch = {
   version: null,
   _loading: null,
 
-  ready() { return !!this.verses && this.version === Bible.activeVersion(); },
+  ready() { return !!this.verses && this.version === Bible.offlineVersion(); },
 
   // Reads every chapter once. onProgress(done, total).
   load(onProgress) {
     if (this.ready()) return Promise.resolve(this.verses);
     if (this._loading) return this._loading;
-    const version = Bible.activeVersion();
+    const version = Bible.offlineVersion();
     const jobs = [];
     BOOKS.forEach(([book, n]) => { for (let c = 1; c <= n; c++) jobs.push([book, c]); });
     const out = new Array(jobs.length);
@@ -81,7 +81,7 @@ const BibleSearch = {
         const key = `${book}-${chapter}-${version}`;
         const had = !!Bible.cache[key];
         try {
-          const data = await Bible.fetchChapter(book, chapter);
+          const data = await Bible.fetchChapter(book, chapter, { offline: true });
           out[i] = data.verses.map(v => ({ book, chapter, verse: v.verse, text: v.text.trim(), norm: searchNormalize(v.text) }));
         } catch (e) { out[i] = []; }
         if (!had) delete Bible.cache[key];          // don't keep 1,189 chapters of page markup around
@@ -122,8 +122,8 @@ const BibleSearch = {
     if ($('bookSearch') && $('bookSearch').value.trim() !== q) return;      // a newer search took over
     const { total, results } = found;
     head.innerHTML = total
-      ? `<strong>${total.toLocaleString()}</strong> verse${total === 1 ? '' : 's'} with “${escapeText(q)}”${total > results.length ? ` (showing the first ${results.length})` : ''}`
-      : `No verses with “${escapeText(q)}”. Try fewer words, or check the spelling${Bible.activeVersion() === 'KJV' ? ' (the KJV says “thee” and “thou”)' : ''}.`;
+      ? `<strong>${total.toLocaleString()}</strong> verse${total === 1 ? '' : 's'} with “${escapeText(q)}”${Bible.isOnline(Bible.activeVersion()) ? ` in the ${this.version}` : ''}${total > results.length ? ` (showing the first ${results.length})` : ''}`
+      : `No verses with “${escapeText(q)}”. Try fewer words, or check the spelling${Bible.offlineVersion() === 'KJV' ? ' (the KJV says “thee” and “thou”)' : ''}.`;
     const list = document.createElement('div');
     list.className = 'search-results';
     list.innerHTML = results.map((v, i) => `<button type="button" class="search-hit" data-i="${i}">
