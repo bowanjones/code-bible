@@ -891,7 +891,7 @@ create table if not exists public.feedback (
   created_at timestamptz not null default now(),
   kind       text not null,
   body       text not null,
-  contact    text not null default '',       -- only if they want a reply
+  contact    text not null default '',       -- not used: the form doesn't ask for contact details
   context    text not null default '',       -- the screen they were on, and the kind of device
   user_id    uuid references auth.users (id) on delete set null,
   constraint feedback_kind check (kind in ('idea', 'problem', 'other')),

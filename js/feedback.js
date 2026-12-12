@@ -20,13 +20,14 @@ const Feedback = {
     return `${view ? view.id.replace('view-', '') : '?'}${reading} | ${Bible.activeVersion()} | ${window.innerWidth}x${window.innerHeight} | ${navigator.userAgent}`.slice(0, 500);
   },
 
+  // No contact details are asked for or sent; the database function still expects the field, so it's blank.
   // Resolves to 'sent' or 'too_many'; throws when it couldn't be delivered.
   async post(m) {
     const token = typeof Cloud !== 'undefined' && Cloud.session && Cloud.session.access_token;
     const r = await fetch(`${CLOUD_URL}/rest/v1/rpc/feedback_send`, {
       method: 'POST',
       headers: Object.assign({ 'Content-Type': 'application/json', apikey: CLOUD_KEY }, token ? { Authorization: `Bearer ${token}` } : {}),
-      body: JSON.stringify({ p_kind: m.kind, p_body: m.body, p_contact: m.contact, p_context: m.context })
+      body: JSON.stringify({ p_kind: m.kind, p_body: m.body, p_contact: '', p_context: m.context })
     });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.json();
@@ -49,8 +50,6 @@ const Feedback = {
       <div class="segmented" id="fbKinds" role="group" aria-label="What kind of feedback">${this.KINDS.map(([k, label]) => `<button type="button" class="seg-btn${k === kind ? ' active' : ''}" data-kind="${k}" aria-pressed="${k === kind}">${label}</button>`).join('')}</div>
       <label class="field-label" for="fbBody" style="margin-top:14px;">Your message</label>
       <textarea id="fbBody" maxlength="2000" style="min-height:130px;"></textarea>
-      <label class="field-label" for="fbContact" style="margin-top:10px;">Email or phone, if you’d like a reply (optional)</label>
-      <input type="text" class="search" id="fbContact" maxlength="200" autocomplete="email">
       <p class="hint">Sent with it: the screen you’re on, your Bible version and your kind of device${typeof Cloud !== 'undefined' && Cloud.isSignedIn && Cloud.isSignedIn() ? ', and your account' : ''}. Not your notes.</p>
       <div class="nb-actions"><button type="button" class="primary-btn" id="fbSend" disabled>Send</button></div>
       <p class="hint" id="fbStatus" role="status"></p>`);
@@ -60,7 +59,7 @@ const Feedback = {
     });
     $f('#fbBody').oninput = e => { $f('#fbSend').disabled = !e.target.value.trim(); };
     $f('#fbSend').onclick = async () => {
-      const m = { kind, body: $f('#fbBody').value.trim(), contact: $f('#fbContact').value.trim(), context };
+      const m = { kind, body: $f('#fbBody').value.trim(), context };
       $f('#fbSend').disabled = true;
       $f('#fbStatus').textContent = 'Sending…';
       let result;

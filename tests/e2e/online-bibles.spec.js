@@ -99,8 +99,8 @@ test('feedback can be sent from any screen, and waits on the device when it canâ
   await tab(page, 'settings');
   await page.click('#feedbackSettingsBtn');
   await page.fill('#fbBody', 'Love it');
-  await page.fill('#fbContact', 'me@example.com');
+  await expect(page.locator('#feedbackSheet input')).toHaveCount(0);                     // never asks for an email or phone number
   await page.click('#fbSend');
   await expect(page.locator('#appToast')).toContainText('Thank you');
-  expect(sent[1].p_contact).toBe('me@example.com');
+  expect(sent.map(m => m.p_contact)).toEqual(['', '']);
 });
